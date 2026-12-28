@@ -1,0 +1,76 @@
+package dev.worldphysics;
+
+import com.mojang.logging.LogUtils;
+import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
+import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.loading.FMLEnvironment;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import org.slf4j.Logger;
+
+@Mod(WorldPhysics.MOD_ID)
+public final class WorldPhysics {
+    public static final String MOD_ID = "worldphysics";
+    static final Logger LOGGER = LogUtils.getLogger();
+
+    public WorldPhysics(final IEventBus modBus, final ModContainer container) {
+        container.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
+        final CollapseManager manager = new CollapseManager();
+        Chopping.init(modBus, manager);
+        SlantedBlocks.init(modBus);
+        if (FMLEnvironment.dist.isClient()) {
+            SlantedModel.init(modBus);
+            SettingsButton.register(container);
+        }
+        modBus.addListener((final RegisterPayloadHandlersEvent event) -> Bumping.registerPayload(event, manager));
+        if (FMLEnvironment.dist.isClient()) {
+            NeoForge.EVENT_BUS.addListener(BumpingClient::onClientTick);
+        }
+        NeoForge.EVENT_BUS.addListener(manager::onNeighborNotify);
+        NeoForge.EVENT_BUS.addListener(manager::onFluidPlaceBlock);
+        NeoForge.EVENT_BUS.addListener(manager::onLevelTick);
+        NeoForge.EVENT_BUS.addListener(manager::onUnload);
+        NeoForge.EVENT_BUS.addListener(Crushing::onLevelTick);
+        NeoForge.EVENT_BUS.addListener(QuarterRecipes::onReload);
+        NeoForge.EVENT_BUS.addListener(QuarterRecipes::onPlayerTick);
+        NeoForge.EVENT_BUS.addListener(WorldPhysics::registerCommands);
+    }
+
+    private static void registerCommands(final RegisterCommandsEvent event) {
+        event.getDispatcher().register(Commands.literal(MOD_ID)
+                .requires(source -> source.hasPermission(2))
+                .executes(ctx -> status(ctx.getSource()))
+                .then(Commands.literal("on").executes(ctx -> toggle(ctx.getSource(), true)))
+                .then(Commands.literal("off").executes(ctx -> toggle(ctx.getSource(), false)))
+                .then(Commands.literal("clear").executes(ctx -> clear(ctx.getSource()))));
+    }
+
+    private static int toggle(final CommandSourceStack source, final boolean enabled) {
+        Config.ENABLED.set(enabled);
+        Config.SPEC.save();
+        source.sendSuccess(() -> Component.translatable("worldphysics.command." + (enabled ? "on" : "off")), true);
+        return 1;
+    }
+
+    private static int clear(final CommandSourceStack source) {
+        final int removed = CollapseManager.clear(source.getLevel());
+        source.sendSuccess(() -> Component.translatable("worldphysics.command.clear", removed), true);
+        return removed;
+    }
+
+    private static int status(final CommandSourceStack source) {
+        final ServerSubLevelContainer container = SubLevelContainer.getContainer(source.getLevel());
+        final int active = container == null ? 0 : container.getLoadedCount();
+        source.sendSuccess(() -> Component.translatable("worldphysics.command.status",
+                Config.ENABLED.get() ? "ON" : "OFF", active, Config.MAX_STRUCTURES.get()), false);
+        return active;
+    }
+}

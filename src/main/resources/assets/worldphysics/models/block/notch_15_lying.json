@@ -1,0 +1,1 @@
+{"parent":"minecraft:block/block","loader":"neoforge:obj","model":"worldphysics:models/block/notch_15_lying.obj","flip_v":true,"textures":{"particle":"#side"}}

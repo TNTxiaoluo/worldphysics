@@ -1,0 +1,34 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+
+[[mods]]
+modId="worldphysics"
+version="${version}"
+displayName="World Physics"
+authors="TNTxiaoluo"
+description='''Blocks that lose their support turn into physics structures by themselves. Powered by Sable.'''
+
+[[mixins]]
+config="worldphysics.mixins.json"
+
+[[dependencies.worldphysics]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.228,21.2)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.worldphysics]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.worldphysics]]
+modId="sable"
+type="required"
+versionRange="[2.0.7,2.1.0)"
+ordering="AFTER"
+side="BOTH"

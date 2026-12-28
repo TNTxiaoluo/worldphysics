@@ -1,0 +1,75 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.140'
+}
+
+version = mod_version
+group = 'dev.worldphysics'
+base { archivesName = 'worldphysics-1.21.1' }
+
+// Optional: put build output on a short path (Windows path length limit).
+if (project.hasProperty('outDir')) {
+    layout.buildDirectory = file(project.property('outDir'))
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+// Tests and their resources live in their own source set and never reach the released jar.
+sourceSets {
+    gametest {
+        compileClasspath += main.output + main.compileClasspath
+        runtimeClasspath += main.output + main.runtimeClasspath
+    }
+}
+
+neoForge {
+    version = neo_version
+    runs {
+        gameTest {
+            type = 'gameTestServer'
+            gameDirectory = layout.buildDirectory.dir('gametest').get().asFile
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'worldphysics'
+            programArguments.addAll '--mixin.config', 'worldphysics.gametest.mixins.json'
+        }
+        // Opens a test client that builds a scene, chops a tree and saves pictures.
+        pictures {
+            client()
+            gameDirectory = layout.buildDirectory.dir('pictures').get().asFile
+            systemProperty 'worldphysics.pictures', 'true'
+            programArguments.addAll '--width', '1280', '--height', '720'
+        }
+    }
+    mods {
+        worldphysics {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.gametest
+        }
+    }
+}
+
+def sableJar = file('libs/sable-neoforge-1.21.1-2.0.7.jar')
+if (!sableJar.exists()) {
+    throw new GradleException('Put sable-neoforge-1.21.1-2.0.7.jar into the libs folder first, see README.md')
+}
+def sableCompanion = provider {
+    zipTree(sableJar).matching { include 'META-INF/jarjar/sable-companion-common-*.jar' }
+}
+
+dependencies {
+    // Sable is only referenced, never bundled.
+    implementation files('libs/sable-neoforge-1.21.1-2.0.7.jar')
+    // Its API is a jar inside the Sable jar.
+    compileOnly files(sableCompanion)
+}
+
+processResources {
+    inputs.property 'version', version
+    filesMatching('META-INF/neoforge.mods.toml') { expand version: project.version }
+}
+
+// Always test on freshly generated terrain.
+tasks.register('deleteTestWorld', Delete) {
+    delete layout.buildDirectory.dir('gametest/world')
+}
+tasks.matching { it.name == 'runGameTest' }.configureEach { dependsOn 'deleteTestWorld' }

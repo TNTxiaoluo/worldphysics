@@ -1,0 +1,1 @@
+{"required":true,"package":"dev.worldphysics.testmixin","compatibilityLevel":"JAVA_21","mixins":["GameTestServerMixin"],"injectors":{"defaultRequire":1}}
