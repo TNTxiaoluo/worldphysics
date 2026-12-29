@@ -33,6 +33,25 @@
 - **倒塌物还能用**：可以站上去、继续挖、往上放方块；门、拉杆、按钮、箱子、熔炉、活塞和红石都能用。
 - **火和岩浆**：倒塌物会着火；木头会浮在岩浆上烧掉。
 
+## 下载 / Download
+
+| Minecraft | 加载器 / Loader | 文件 / File |
+|---|---|---|
+| 1.21.1 | NeoForge | [worldphysics-1.21.1-2.0.0-beta5.jar](https://github.com/TNTxiaoluo/worldphysics/raw/main/downloads/worldphysics-1.21.1-2.0.0-beta5.jar) |
+| 1.21.2 | Fabric | [worldphysics-fabric-1.21.2-2.0.0-beta5.jar](https://github.com/TNTxiaoluo/worldphysics/raw/main/downloads/worldphysics-fabric-1.21.2-2.0.0-beta5.jar) |
+| 1.21.3 | Fabric | [worldphysics-fabric-1.21.3-2.0.0-beta5.jar](https://github.com/TNTxiaoluo/worldphysics/raw/main/downloads/worldphysics-fabric-1.21.3-2.0.0-beta5.jar) |
+| 1.21.4 | Fabric | [worldphysics-fabric-1.21.4-2.0.0-beta5.jar](https://github.com/TNTxiaoluo/worldphysics/raw/main/downloads/worldphysics-fabric-1.21.4-2.0.0-beta5.jar) |
+| 1.21.5 | Fabric | [worldphysics-fabric-1.21.5-2.0.0-beta5.jar](https://github.com/TNTxiaoluo/worldphysics/raw/main/downloads/worldphysics-fabric-1.21.5-2.0.0-beta5.jar) |
+| 1.21.6 - 1.21.8 | Fabric | [worldphysics-fabric-1.21.6-1.21.8-2.0.0-beta5.jar](https://github.com/TNTxiaoluo/worldphysics/raw/main/downloads/worldphysics-fabric-1.21.6-1.21.8-2.0.0-beta5.jar) |
+| 1.21.9 | Fabric | [worldphysics-fabric-1.21.9-2.0.0-beta5.jar](https://github.com/TNTxiaoluo/worldphysics/raw/main/downloads/worldphysics-fabric-1.21.9-2.0.0-beta5.jar) |
+| 1.21.10 | Fabric | [worldphysics-fabric-1.21.10-2.0.0-beta5.jar](https://github.com/TNTxiaoluo/worldphysics/raw/main/downloads/worldphysics-fabric-1.21.10-2.0.0-beta5.jar) |
+| 1.21.11 | Fabric | [worldphysics-fabric-1.21.11-2.0.0-beta5.jar](https://github.com/TNTxiaoluo/worldphysics/raw/main/downloads/worldphysics-fabric-1.21.11-2.0.0-beta5.jar) |
+| 26.1 - 26.1.1 | Fabric | [worldphysics-fabric-26.1-26.1.1-2.0.0-beta5.jar](https://github.com/TNTxiaoluo/worldphysics/raw/main/downloads/worldphysics-fabric-26.1-26.1.1-2.0.0-beta5.jar) |
+| 26.1.2 | Fabric | [worldphysics-fabric-26.1.2-2.0.0-beta5.jar](https://github.com/TNTxiaoluo/worldphysics/raw/main/downloads/worldphysics-fabric-26.1.2-2.0.0-beta5.jar) |
+| 26.2 | Fabric | [worldphysics-fabric-26.2-2.0.0-beta5.jar](https://github.com/TNTxiaoluo/worldphysics/raw/main/downloads/worldphysics-fabric-26.2-2.0.0-beta5.jar) |
+| 26.3 | Fabric | [worldphysics-fabric-26.3-2.0.0-beta5.jar](https://github.com/TNTxiaoluo/worldphysics/raw/main/downloads/worldphysics-fabric-26.3-2.0.0-beta5.jar) |
+| 26.4 - 26.4.1 | Fabric | [worldphysics-fabric-26.4-26.4.1-2.0.0-beta5.jar](https://github.com/TNTxiaoluo/worldphysics/raw/main/downloads/worldphysics-fabric-26.4-26.4.1-2.0.0-beta5.jar) |
+
 ## 安装
 
 1. 安装上表里对应的加载器；Fabric 版还要放入对应版本的 Fabric API。
