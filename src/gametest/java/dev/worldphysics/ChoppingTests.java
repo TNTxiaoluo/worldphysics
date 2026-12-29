@@ -1,7 +1,5 @@
 package dev.worldphysics;
 
-import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
-import dev.ryanhcode.sable.sublevel.SubLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -42,11 +40,11 @@ public final class ChoppingTests {
         }
     }
 
-    private static List<SubLevel> structures(final GameTestHelper h) {
+    private static List<FallingStructure> structures(final GameTestHelper h) {
         final AABB box = h.getBounds().inflate(2);
-        final List<SubLevel> found = new ArrayList<>();
-        for (final SubLevel s : SubLevelContainer.getContainer(h.getLevel()).getAllSubLevels()) {
-            final var p = s.logicalPose().position();
+        final List<FallingStructure> found = new ArrayList<>();
+        for (final FallingStructure s : Structures.in(h.getLevel())) {
+            final var p = s.body.position;
             if (!s.isRemoved() && box.contains(p.x(), p.y(), p.z())) {
                 found.add(s);
             }
@@ -78,8 +76,8 @@ public final class ChoppingTests {
         final Vec3 origin = Vec3.atLowerCornerOf(h.absolutePos(BlockPos.ZERO));
         for (int t = from; t <= to; t += 6) {
             h.runAtTickTime(t, () -> structures(h).stream().findFirst().ifPresent(s -> {
-                final Vector3d top = s.logicalPose().orientation().transform(new Vector3d(0, 1, 0));
-                final var p = s.logicalPose().position();
+                final Vector3d top = s.body.rotation.transform(new Vector3d(0, 1, 0));
+                final var p = s.body.position;
                 line.append(String.format("%.0f/%.2f@%.1f,%.1f,%.1f ", Math.toDegrees(Math.acos(Math.clamp(top.y, -1, 1))),
                         top.dot(side.getStepX(), 0, side.getStepZ()), p.x() - origin.x, p.y() - origin.y, p.z() - origin.z));
             }));
@@ -125,10 +123,12 @@ public final class ChoppingTests {
             h.assertTrue(player.getMainHandItem().getDamageValue() == 1, "axe damage " + player.getMainHandItem().getDamageValue());
         });
         h.runAtTickTime(110, () -> {
-            final Vector3d top = structures(h).getFirst().logicalPose().orientation().transform(new Vector3d(0, 1, 0));
-            final double toward = top.dot(side.getStepX(), 0, side.getStepZ());
-            WorldPhysics.LOGGER.info("TEST felled {}: tilt {} degrees, towards the notch {}", side, Math.toDegrees(Math.acos(Math.clamp(top.y, -1, 1))), toward);
-            h.assertTrue(toward > 0.7, "tree did not fall towards the notch: " + toward);
+            final FallingStructure tree = structures(h).getFirst();
+            // A small tree may roll over its crown, so what counts is where it went.
+            final Vec3 way = tree.position().subtract(Vec3.atCenterOf(h.absolutePos(cut)));
+            final double toward = way.x * side.getStepX() + way.z * side.getStepZ(), aside = Math.abs(way.x * side.getStepZ()) + Math.abs(way.z * side.getStepX());
+            WorldPhysics.LOGGER.info("TEST felled {}: tilt {} degrees, {} blocks towards the notch, {} aside", side, tree.body.turnedOver(), toward, aside);
+            h.assertTrue(toward > 2 && aside < 0.7 && tree.body.turnedOver() > 60, "tree did not fall towards the notch: " + toward + ", aside " + aside);
             h.succeed();
         });
     }
@@ -173,7 +173,7 @@ public final class ChoppingTests {
         }
         h.runAtTickTime(28, () -> h.assertTrue(structures(h).size() == 1, "thick trunk did not come loose"));
         h.runAtTickTime(140, () -> {
-            final Vector3d top = structures(h).getFirst().logicalPose().orientation().transform(new Vector3d(0, 1, 0));
+            final Vector3d top = structures(h).getFirst().body.rotation.transform(new Vector3d(0, 1, 0));
             WorldPhysics.LOGGER.info("TEST thick trunk points {}", top);
             h.assertTrue(-top.z > 0.7, "thick trunk did not fall towards the notch: " + top);
             h.succeed();
@@ -212,7 +212,7 @@ public final class ChoppingTests {
         });
         trace(h, "bump " + push + " of " + List.of(sides), push, 22, 112);
         h.runAtTickTime(115, () -> {
-            final Vector3d top = structures(h).getFirst().logicalPose().orientation().transform(new Vector3d(0, 1, 0));
+            final Vector3d top = structures(h).getFirst().body.rotation.transform(new Vector3d(0, 1, 0));
             h.assertTrue(top.dot(push.getStepX(), 0, push.getStepZ()) > 0.7, "did not fall where it was pushed: " + top);
             h.succeed();
         });
@@ -254,7 +254,7 @@ public final class ChoppingTests {
         h.runAtTickTime(100, () -> {
             h.assertBlockPresent(Blocks.AIR, cut);
             h.assertTrue(items(h, Chopping.PIECES.get("birch_log").get()) == 4, "wrong number of quarters");
-            final Vector3d top = structures(h).getFirst().logicalPose().orientation().transform(new Vector3d(0, 1, 0));
+            final Vector3d top = structures(h).getFirst().body.rotation.transform(new Vector3d(0, 1, 0));
             h.assertTrue(top.x > 0.7, "did not fall towards the last hit: " + top);
             h.succeed();
         });
@@ -290,9 +290,16 @@ public final class ChoppingTests {
             Bumping.receive(player, new Bumping.Bump(cut, (float) (Math.PI / 2)), new CollapseManager());
         });
         trace(h, "stone pillar", Direction.SOUTH, 6, 60);
-        h.runAtTickTime(40, () -> {
-            final Vector3d top = structures(h).getFirst().logicalPose().orientation().transform(new Vector3d(0, 1, 0));
-            h.assertTrue(top.z > 0.5, "pillar did not fall: " + top);
+        h.runAtTickTime(46, () -> {
+            // It hits the wall around the test and may break there, so what counts is where the blocks went.
+            double way = 0;
+            int blocks = 0;
+            for (final FallingStructure s : structures(h)) {
+                way += s.states.length * (s.getZ() - cut.getZ() - 0.5);
+                blocks += s.states.length;
+            }
+            WorldPhysics.LOGGER.info("TEST pillar: {} blocks in {} parts, {} towards the push", blocks, structures(h).size(), way / blocks);
+            h.assertTrue(blocks > 10 && way / blocks > 1.5, "pillar did not fall: " + way / blocks);
             h.succeed();
         });
     }
@@ -373,10 +380,9 @@ public final class ChoppingTests {
         h.runAtTickTime(5, () -> h.setBlock(7, 1, 7, Blocks.AIR));
         h.runAtTickTime(12, () -> {
             h.assertTrue(pieces(h, Items.BRICKS) == 4, "bricks: " + pieces(h, Items.BRICKS));
-            final var plot = structures(h).getFirst().getPlot().getBoundingBox();
             int gold = 0;
-            for (final BlockPos p : BlockPos.betweenClosed(plot.minX(), plot.minY(), plot.minZ(), plot.maxX(), plot.maxY(), plot.maxZ())) {
-                gold += h.getLevel().getBlockEntity(p) instanceof final SlantedBlockEntity cut && cut.source().is(Blocks.GOLD_BLOCK) ? 1 : 0;
+            for (final BlockState source : structures(h).getFirst().sources) {
+                gold += source != null && source.is(Blocks.GOLD_BLOCK) ? 1 : 0;
             }
             h.assertTrue(gold == 1, "the cut gold block got lost");
             h.succeed();
@@ -432,17 +438,15 @@ public final class ChoppingTests {
         h.runAtTickTime(5, () -> h.setBlock(5, 1, 6, Blocks.AIR));
         final FakePlayer player = player(h, GameType.SURVIVAL);
         h.runAtTickTime(40, () -> {
-            final SubLevel fallen = structures(h).getFirst();
-            final var box = fallen.getPlot().getBoundingBox();
-            final BlockPos log = new BlockPos(box.minX(), box.minY(), box.minZ());
-            h.assertTrue(h.getLevel().getBlockState(log).is(Blocks.OAK_LOG), "no log in the plot");
+            final FallingStructure fallen = structures(h).getFirst();
+            final int log = 0;
             // hit on the end of the log while standing south of it
-            final Vec3 eye = fallen.logicalPose().transformPosition(Vec3.atCenterOf(log).add(-1, 0, 2));
+            final Vec3 eye = fallen.toWorld(new Vec3(fallen.cells[0] - 0.5, fallen.cells[1] + 0.5, fallen.cells[2] + 2.5));
             player.setPos(eye.x, eye.y - player.getEyeHeight(), eye.z);
-            hit(h, player, log, Direction.WEST);
-            final BlockState state = h.getLevel().getBlockState(log);
+            Hitting.breakBlock(h.getLevel(), player, fallen, log, Direction.WEST);
+            final BlockState state = fallen.states[log];
             h.assertTrue(state.getBlock() instanceof NotchedLogBlock && state.getValue(NotchedLogBlock.FRONT) == Direction.SOUTH, "wrong cut " + state);
-            hit(h, player, log, Direction.SOUTH);
+            Hitting.breakBlock(h.getLevel(), player, fallen, log, Direction.SOUTH);
         });
         h.runAtTickTime(50, () -> {
             final int found = items(h, Chopping.PIECES.get("oak_log").get());

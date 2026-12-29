@@ -7,7 +7,7 @@ modId="worldphysics"
 version="${version}"
 displayName="World Physics"
 authors="TNTxiaoluo"
-description='''Blocks that lose their support turn into physics structures by themselves. Powered by Sable.'''
+description='''Blocks that lose their support turn into physics structures by themselves.'''
 
 [[mixins]]
 config="worldphysics.mixins.json"
@@ -24,11 +24,4 @@ modId="minecraft"
 type="required"
 versionRange="[1.21.1]"
 ordering="NONE"
-side="BOTH"
-
-[[dependencies.worldphysics]]
-modId="sable"
-type="required"
-versionRange="[2.0.7,2.1.0)"
-ordering="AFTER"
 side="BOTH"

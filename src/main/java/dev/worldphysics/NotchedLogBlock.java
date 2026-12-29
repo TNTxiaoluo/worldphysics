@@ -204,7 +204,7 @@ public class NotchedLogBlock extends Block {
         return (state.getValue(AXIS).ordinal() * 6 + state.getValue(FRONT).ordinal()) * LEVELS.length + state.getValue(CUTS) - 1;
     }
 
-    /** Sable only knows boxes, so the slope is approximated by thin steps. */
+    /** Collision shapes only know boxes, so the slope is approximated by thin steps. */
     private static VoxelShape createShape(final BlockState state) {
         final Direction front = state.getValue(FRONT);
         if (front.getAxis() == state.getValue(AXIS)) {

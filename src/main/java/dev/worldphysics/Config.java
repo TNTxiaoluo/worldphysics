@@ -9,6 +9,7 @@ public final class Config {
     static final ModConfigSpec.BooleanValue SLANTED_BLOCKS;
     static final ModConfigSpec.DoubleValue CRUSH_DAMAGE;
     static final ModConfigSpec.BooleanValue LOAD_LIMITS;
+    static final ModConfigSpec.BooleanValue FRACTURES;
     static final ModConfigSpec.DoubleValue STRENGTH;
     static final ModConfigSpec.IntValue MAX_BLOCKS;
     static final ModConfigSpec.IntValue MAX_STRUCTURES;
@@ -22,6 +23,7 @@ public final class Config {
         CRUSH_DAMAGE = b.comment("Multiplier for the damage done by falling structures, 0 turns it off. 砸伤倍率，0 为关闭")
                 .defineInRange("crushDamage", 1.0, 0, 100);
         LOAD_LIMITS = b.comment("Overhangs break when they are too long or carry too much. 悬空太长或挂得太重就会断").define("loadLimits", true);
+        FRACTURES = b.comment("Structures break apart when they hit something hard enough. 摔得太重会裂开").define("fractures", true);
         STRENGTH = b.comment("Multiplier for the strength of all materials. 所有材料的强度倍率，越大越结实").defineInRange("strength", 1.0, 0.01, 1000);
         MAX_BLOCKS = b.comment("Larger unsupported structures stay in place. 超过这个方块数的悬空结构不会掉落")
                 .defineInRange("maxBlocksPerStructure", 8192, 1, 100_000);

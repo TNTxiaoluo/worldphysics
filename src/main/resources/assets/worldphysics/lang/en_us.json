@@ -13,6 +13,8 @@
   "worldphysics.configuration.crushDamage.tooltip": "Multiplier for the damage done by falling structures. 1 is normal, 0 turns it off.",
   "worldphysics.configuration.loadLimits": "Overloaded Blocks Break",
   "worldphysics.configuration.loadLimits.tooltip": "Overhangs break when they are too long or carry too much.",
+  "worldphysics.configuration.fractures": "Hard landings break things",
+  "worldphysics.configuration.fractures.tooltip": "Structures that hit the ground hard break depending on their material: glass shatters, stone cracks, wood and metal are tough.",
   "worldphysics.configuration.strength": "Material Strength",
   "worldphysics.configuration.strength.tooltip": "Multiplier for the strength of all materials. 1 is normal, 2 is twice as strong.",
   "worldphysics.configuration.maxBlocksPerStructure": "Largest Structure",

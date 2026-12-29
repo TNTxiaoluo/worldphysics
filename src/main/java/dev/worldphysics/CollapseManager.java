@@ -1,19 +1,11 @@
 package dev.worldphysics;
 
-import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
-import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
-import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
-import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
-import dev.ryanhcode.sable.companion.math.BoundingBox3i;
-import dev.ryanhcode.sable.sublevel.ServerSubLevel;
-import dev.ryanhcode.sable.sublevel.SubLevel;
-import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
+import dev.worldphysics.engine.Body;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
@@ -31,7 +23,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Collects block changes and, once per tick, turns whatever lost its support into a Sable sub-level. */
+/** Collects block changes and, once per tick, turns whatever lost its support into a falling structure. */
 final class CollapseManager {
     private static final int MAX_PENDING = 200_000;
     /** Nanoseconds per tick. */
@@ -39,8 +31,6 @@ final class CollapseManager {
     private static final int WARNING_INTERVAL = 100;
     /** Radians per second. */
     private static final double PUSH = 0.4;
-    private static final double GRAVITY = 11;
-    private static final String OWN_TAG = "worldphysics";
     private final LongOpenHashSet fluidMade = new LongOpenHashSet();
     private ServerLevel fluidMadeLevel;
     private long nextLimitWarning;
@@ -49,6 +39,13 @@ final class CollapseManager {
     private final Map<ServerLevel, Long2ObjectOpenHashMap<Vector3d>> pushes = new IdentityHashMap<>();
 
     void onNeighborNotify(final BlockEvent.NeighborNotifyEvent event) {
+        if (event.getLevel() instanceof final ServerLevel changed) {
+            if (Within.of(changed) != null) {
+                return; // a block of a structure, not of the world
+            }
+            Structures.wake(changed, event.getPos());
+            Linking.changed(changed, event.getPos());
+        }
         if (NaturalChanges.active() || !(event.getLevel() instanceof final ServerLevel level) || !Config.ENABLED.get()) {
             return;
         }
@@ -58,11 +55,6 @@ final class CollapseManager {
         }
         final BlockPos pos = event.getPos();
         if (level == this.fluidMadeLevel && this.fluidMade.contains(pos.asLong())) {
-            return;
-        }
-        final ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
-        // Blocks inside sub-levels live in far away plots of the same level; Sable splits those itself.
-        if (container == null || container.inBounds(pos)) {
             return;
         }
         final LongLinkedOpenHashSet changes = this.pending.computeIfAbsent(level, l -> new LongLinkedOpenHashSet());
@@ -104,8 +96,7 @@ final class CollapseManager {
         if (changes == null || changes.isEmpty()) {
             return;
         }
-        final ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
-        if (container == null || !Config.ENABLED.get()) {
+        if (!Config.ENABLED.get()) {
             changes.clear();
             return;
         }
@@ -134,7 +125,7 @@ final class CollapseManager {
         if (changes == null || changes.isEmpty()) {
             return;
         }
-        if (!Config.ENABLED.get() || !Config.LOAD_LIMITS.get() || SubLevelContainer.getContainer(level) == null) {
+        if (!Config.ENABLED.get() || !Config.LOAD_LIMITS.get()) {
             changes.clear();
             return;
         }
@@ -145,19 +136,12 @@ final class CollapseManager {
         }
     }
 
-    /** Deletes the structures created by this mod, but nothing a player assembled. */
+    /** Deletes all structures. */
     static int clear(final ServerLevel level) {
-        final ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
-        int removed = 0;
-        for (final SubLevel subLevel : List.copyOf(container.getAllSubLevels())) {
-            if (!subLevel.isRemoved() && subLevel instanceof final ServerSubLevel own && own.getUserDataTag() != null && own.getUserDataTag().getBoolean(OWN_TAG)) {
-                container.removeSubLevel(own, SubLevelRemovalReason.REMOVED);
-                removed++;
-            }
-        }
-        return removed;
+        final List<FallingStructure> all = List.copyOf(Structures.in(level));
+        all.forEach(FallingStructure::discard);
+        return all.size();
     }
-
     private void check(final ServerLevel level, final SupportFinder finder, final BlockPos changed) {
         this.collapseIfFloating(level, finder, changed, changed);
         for (int dx = -1; dx <= 1; dx++) {
@@ -187,10 +171,6 @@ final class CollapseManager {
 
     /** A player walked into a notched trunk. */
     void topple(final ServerLevel level, final BlockPos notch, final Vector3d direction) {
-        final ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
-        if (container == null || container.inBounds(notch)) {
-            return;
-        }
         this.pushNext(level, notch, direction);
         final SupportFinder finder = new SupportFinder(level, Config.MAX_BLOCKS.get(), notch);
         this.collapseIfFloating(level, finder, notch.relative(NotchedLogBlock.up(level.getBlockState(notch))), notch);
@@ -221,8 +201,7 @@ final class CollapseManager {
     }
 
     /** How fast a standing trunk has to turn so that it gets over its own edge, with some reserve. */
-    private static double speedToTip(final ServerSubLevel structure, final List<BlockPos> blocks, final BlockPos cause, final Vector3d direction) {
-        final var center = structure.logicalPose().position();
+    private static double speedToTip(final org.joml.Vector3dc center, final List<BlockPos> blocks, final BlockPos cause, final Vector3d direction) {
         final double height = Math.max(0.5, center.y() - cause.getY() - 1);
         double edge = 0.5;
         for (final BlockPos pos : blocks) {
@@ -232,11 +211,11 @@ final class CollapseManager {
             }
         }
         final double lift = Math.sqrt(height * height + edge * edge) - height;
-        return Math.clamp(1.4 * Math.sqrt(2 * GRAVITY * lift / (4.0 / 3 * (height * height + edge * edge))), 0.6, 3);
+        return Math.clamp(1.4 * Math.sqrt(2 * Structures.GRAVITY * lift / (4.0 / 3 * (height * height + edge * edge))), 0.6, 3);
     }
 
     /** Helps a chopped trunk to tip over, turning around the stump. */
-    private void pushOver(final ServerLevel level, final ServerSubLevel structure, final List<BlockPos> blocks, final BlockPos cause, final @Nullable Vector3d lean) {
+    private void pushOver(final ServerLevel level, final Body own, final List<BlockPos> blocks, final BlockPos cause, final @Nullable Vector3d lean) {
         final BlockState stump = level.getBlockState(cause);
         final Long2ObjectOpenHashMap<Vector3d> wanted = this.pushes.get(level);
         Vector3d direction = lean != null ? lean : wanted == null ? null : wanted.get(cause.asLong());
@@ -248,16 +227,13 @@ final class CollapseManager {
             direction = new Vector3d(front.getStepX(), front.getStepY(), front.getStepZ());
             up = new Vector3d(end.getStepX(), end.getStepY(), end.getStepZ());
         } else if (direction != null && lean == null) {
-            speed = speedToTip(structure, blocks, cause, direction);
+            speed = speedToTip(own.position, blocks, cause, direction);
         }
-        final RigidBodyHandle body = direction == null || structure.isRemoved() ? null : RigidBodyHandle.of(structure);
-        if (body == null) {
-            return;
+        if (direction != null) {
+            final Vector3d turn = up.cross(direction, new Vector3d()).mul(speed);
+            own.spin.add(turn);
+            own.velocity.add(turn.cross(new Vector3d(own.position).sub(cause.getX() + 0.5, cause.getY() + 0.5, cause.getZ() + 0.5), new Vector3d()));
         }
-        final Vector3d spin = up.cross(direction).mul(speed);
-        final Vector3d arm = new Vector3d(structure.logicalPose().position())
-                .sub(cause.getX() + 0.5, cause.getY() + 0.5, cause.getZ() + 0.5);
-        body.addLinearAndAngularVelocity(spin.cross(arm, new Vector3d()), spin);
     }
 
     private void collapseIfFloating(final ServerLevel level, final SupportFinder finder, final BlockPos start, final BlockPos cause) {
@@ -269,8 +245,7 @@ final class CollapseManager {
 
     /** @param lean where the structure tips over by its own weight, if it does */
     private void collapse(final ServerLevel level, final List<BlockPos> blocks, final BlockPos start, final BlockPos cause, final @Nullable Vector3d lean) {
-        final ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
-        if (container.getLoadedCount() >= Config.MAX_STRUCTURES.get()) {
+        if (Structures.room(level) <= 0) {
             // Never fail silently: the player has to know why the blocks stay in the air.
             if (level.getGameTime() >= this.nextLimitWarning || level.getGameTime() < this.nextLimitWarning - WARNING_INTERVAL) {
                 this.nextLimitWarning = level.getGameTime() + WARNING_INTERVAL;
@@ -279,30 +254,15 @@ final class CollapseManager {
             return;
         }
 
-        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
-        int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
-        for (final BlockPos pos : blocks) {
-            minX = Math.min(minX, pos.getX());
-            minY = Math.min(minY, pos.getY());
-            minZ = Math.min(minZ, pos.getZ());
-            maxX = Math.max(maxX, pos.getX());
-            maxY = Math.max(maxY, pos.getY());
-            maxZ = Math.max(maxZ, pos.getZ());
-        }
-
         WorldPhysics.LOGGER.debug("{} blocks fall, starting with {} at {}, after a change at {} (now {})", blocks.size(), level.getBlockState(start), start, cause, level.getBlockState(cause));
         try {
-            final ServerSubLevel structure = SubLevelAssemblyHelper.assembleBlocks(level, start.immutable(), blocks, new BoundingBox3i(minX, minY, minZ, maxX, maxY, maxZ));
-            final CompoundTag tag = structure.getUserDataTag() == null ? new CompoundTag() : structure.getUserDataTag();
-            tag.putBoolean(OWN_TAG, true);
-            structure.setUserDataTag(tag);
-            this.pushOver(level, structure, blocks, cause, lean);
+            this.pushOver(level, Structures.start(level, blocks).body, blocks, cause, lean);
         } catch (final RuntimeException e) {
             WorldPhysics.LOGGER.error("Could not turn {} blocks at {} into a physics structure", blocks.size(), start, e);
             return;
         }
 
-        // Sable removes the old blocks silently. Tell the surroundings, so water flows in and leftover leaves decay.
+        // The old blocks are removed silently. Tell the surroundings, so water flows in and leftover leaves decay.
         final BlockState air = Blocks.AIR.defaultBlockState();
         for (final BlockPos pos : blocks) {
             for (final Direction direction : Direction.values()) {

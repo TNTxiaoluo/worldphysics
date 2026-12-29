@@ -1,7 +1,5 @@
 package dev.worldphysics;
 
-import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
-import dev.ryanhcode.sable.sublevel.SubLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -22,8 +20,8 @@ public final class LoadTests {
     private static int structures(final GameTestHelper h) {
         final AABB box = h.getBounds().inflate(2);
         int found = 0;
-        for (final SubLevel s : SubLevelContainer.getContainer(h.getLevel()).getAllSubLevels()) {
-            final var p = s.logicalPose().position();
+        for (final FallingStructure s : Structures.in(h.getLevel())) {
+            final var p = s.body.position;
             found += !s.isRemoved() && box.contains(p.x(), p.y(), p.z()) ? 1 : 0;
         }
         return found;
@@ -85,7 +83,7 @@ public final class LoadTests {
         });
     }
 
-    /** Held at both ends a stone bridge spans twice as far; without one end it comes down. */
+    /** Held at both ends a stone bridge spans twice as far; without one end it comes down, and may break on the ground. */
     @GameTest(template = "empty", timeoutTicks = 100, batch = "load", skyAccess = true)
     public static void bridge(final GameTestHelper h) {
         fill(h, 1, 0, 6, 1, 4, 6, Blocks.BEDROCK);
@@ -96,7 +94,10 @@ public final class LoadTests {
             h.setBlock(10, 4, 6, Blocks.AIR);
         });
         h.runAtTickTime(80, () -> {
-            h.assertTrue(structures(h) == 1, "bridge holds on one end: " + structures(h));
+            h.assertTrue(structures(h) >= 1, "bridge holds on one end");
+            for (int x = 2; x <= 10; x++) {
+                h.assertBlockPresent(Blocks.AIR, new BlockPos(x, 4, 6));
+            }
             h.succeed();
         });
     }

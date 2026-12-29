@@ -48,21 +48,6 @@ neoForge {
     }
 }
 
-def sableJar = file('libs/sable-neoforge-1.21.1-2.0.7.jar')
-if (!sableJar.exists()) {
-    throw new GradleException('Put sable-neoforge-1.21.1-2.0.7.jar into the libs folder first, see README.md')
-}
-def sableCompanion = provider {
-    zipTree(sableJar).matching { include 'META-INF/jarjar/sable-companion-common-*.jar' }
-}
-
-dependencies {
-    // Sable is only referenced, never bundled.
-    implementation files('libs/sable-neoforge-1.21.1-2.0.7.jar')
-    // Its API is a jar inside the Sable jar.
-    compileOnly files(sableCompanion)
-}
-
 processResources {
     inputs.property 'version', version
     filesMatching('META-INF/neoforge.mods.toml') { expand version: project.version }

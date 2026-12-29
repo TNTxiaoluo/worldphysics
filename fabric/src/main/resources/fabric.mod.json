@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "worldphysics",
+  "version": "${version}",
+  "name": "World Physics",
+  "description": "Trees, buildings and everything else fall over, slide, roll and break when nothing holds them any more. 让整个世界都有物理效果",
+  "authors": ["TNTxiaoluo"],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["dev.worldphysics.WorldPhysics"],
+    "client": ["dev.worldphysics.WorldPhysicsClient"]
+  },
+  "mixins": ["worldphysics.mixins.json"],
+  "depends": {
+    "fabricloader": ">=${loader}",
+    "minecraft": "${minecraft}",
+    "java": ">=${java}",
+    "fabric-api": "*"
+  }
+}

@@ -1,7 +1,5 @@
 package dev.worldphysics;
 
-import dev.ryanhcode.sable.Sable;
-import dev.ryanhcode.sable.sublevel.SubLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -60,7 +58,7 @@ public final class Chopping {
         register("warped_stem", Blocks.WARPED_STEM, false);
     }
 
-    private static CollapseManager manager;
+    static CollapseManager manager;
 
     private Chopping() {
     }
@@ -137,15 +135,12 @@ public final class Chopping {
      * @param harvest whether the tool is good enough to get anything
      */
     public static void chop(final Level level, final BlockPos pos, final BlockState state, final Player player, final boolean harvest) {
-        final boolean log = BY_LOG.containsKey(state.getBlock());
-        final boolean cutBefore = state.getBlock() instanceof NotchedLogBlock;
         final BlockState source = state.getBlock() instanceof SlantedBlock ? SlantedBlock.source(level, pos) : state;
         final Direction.Axis axis = state.getOptionalValue(BlockStateProperties.AXIS).orElse(Direction.Axis.Y);
-        final Direction from = front(level, pos, axis, player);
-        final int left = cutBefore ? QUARTERS - NotchedLogBlock.total(state) : QUARTERS;
-        final NotchedLogBlock block = cutBefore ? (NotchedLogBlock) state.getBlock() : log ? BY_LOG.get(state.getBlock()).get() : SlantedBlocks.BLOCK.get();
-        final BlockState next = cutBefore ? NotchedLogBlock.cut(state, from)
-                : block.defaultBlockState().setValue(NotchedLogBlock.AXIS, axis).setValue(NotchedLogBlock.FRONT, from);
+        final Direction from = front(axis, LAST_FACE.get(player), player.getEyePosition().subtract(Vec3.atCenterOf(pos)));
+        final int left = left(state);
+        final NotchedLogBlock block = block(state);
+        final BlockState next = next(state, axis, from);
         if (next == null && level instanceof final ServerLevel server) {
             // The rest of the notch is gone: let whatever stood on it go down on the side of the last hit.
             manager.pushNext(server, pos, new Vector3d(from.getStepX(), from.getStepY(), from.getStepZ()));
@@ -183,16 +178,33 @@ public final class Chopping {
         }
     }
 
-    /** The bark side that was hit, or, for a hit on the end of the log, the one closest to the player. */
-    private static Direction front(final Level level, final BlockPos pos, final Direction.Axis axis, final Player player) {
-        final Direction face = LAST_FACE.get(player);
+    /** The cut version of a block, or the block itself if it is cut already. */
+    static NotchedLogBlock block(final BlockState state) {
+        final NotchedLogBlock log = notched(state.getBlock());
+        return state.getBlock() instanceof final NotchedLogBlock cut ? cut : log != null ? log : SlantedBlocks.BLOCK.get();
+    }
+
+    /** Quarters that are still there. */
+    static int left(final BlockState state) {
+        return state.getBlock() instanceof NotchedLogBlock ? QUARTERS - NotchedLogBlock.total(state) : QUARTERS;
+    }
+
+    /** @return the block after one more hit from that side, or null if nothing is left */
+    static @Nullable BlockState next(final BlockState state, final Direction.Axis axis, final Direction from) {
+        return state.getBlock() instanceof NotchedLogBlock ? NotchedLogBlock.cut(state, from)
+                : block(state).defaultBlockState().setValue(NotchedLogBlock.AXIS, axis).setValue(NotchedLogBlock.FRONT, from);
+    }
+
+    /**
+     * The bark side that was hit, or, for a hit on the end of the log, the one closest to the player.
+     *
+     * @param eye from the middle of the block to the eyes of the player
+     */
+    static Direction front(final Direction.Axis axis, final @Nullable Direction face, final Vec3 eye) {
         if (face != null && face.getAxis() != axis) {
             return face;
         }
-        // Blocks of physics structures live in a plot far away: bring the player into the same coordinates.
-        final SubLevel structure = Sable.HELPER.getContaining(level, pos);
-        final Vec3 eye = structure == null ? player.getEyePosition() : structure.logicalPose().transformPositionInverse(player.getEyePosition());
-        final Vec3 offset = eye.subtract(Vec3.atCenterOf(pos)).with(axis, 0);
+        final Vec3 offset = eye.with(axis, 0);
         return axis == Direction.Axis.Y || offset.lengthSqr() > 1.0E-6
                 ? Direction.getNearest(offset.x, offset.y, offset.z).getAxis() == axis ? Direction.NORTH : Direction.getNearest(offset.x, offset.y, offset.z)
                 : Direction.UP;

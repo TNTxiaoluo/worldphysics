@@ -1,8 +1,5 @@
 package dev.worldphysics;
 
-import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
-import dev.ryanhcode.sable.sublevel.ServerSubLevel;
-import dev.ryanhcode.sable.sublevel.SubLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -39,13 +36,13 @@ public final class RealismTests {
         }
     }
 
-    private static List<ServerSubLevel> structures(final GameTestHelper h) {
+    private static List<FallingStructure> structures(final GameTestHelper h) {
         final AABB box = h.getBounds().inflate(3);
-        final List<ServerSubLevel> found = new ArrayList<>();
-        for (final SubLevel s : SubLevelContainer.getContainer(h.getLevel()).getAllSubLevels()) {
-            final var p = s.logicalPose().position();
+        final List<FallingStructure> found = new ArrayList<>();
+        for (final FallingStructure s : Structures.in(h.getLevel())) {
+            final var p = s.body.position;
             if (!s.isRemoved() && box.contains(p.x(), p.y(), p.z())) {
-                found.add((ServerSubLevel) s);
+                found.add(s);
             }
         }
         return found;
@@ -74,7 +71,7 @@ public final class RealismTests {
         });
         h.runAtTickTime(18, () -> h.assertTrue(structures(h).size() == 1, "still stands with " + structures(h).size() + " structures"));
         h.runAtTickTime(90, () -> {
-            final Vector3d top = structures(h).getFirst().logicalPose().orientation().transform(new Vector3d(0, 1, 0));
+            final Vector3d top = structures(h).getFirst().body.rotation.transform(new Vector3d(0, 1, 0));
             WorldPhysics.LOGGER.info("TEST gallows {}: {}", cuts, top);
             // the beam lands first and props the trunk up halfway not fall towards the beam: " + top);
             h.succeed();
@@ -116,7 +113,7 @@ public final class RealismTests {
             h.assertBlockPresent(Blocks.LAPIS_BLOCK, new BlockPos(9, 5, 9));
         });
         h.runAtTickTime(70, () -> {
-            final Vector3d top = structures(h).getFirst().logicalPose().orientation().transform(new Vector3d(0, 1, 0));
+            final Vector3d top = structures(h).getFirst().body.rotation.transform(new Vector3d(0, 1, 0));
             h.assertTrue(top.x > 0.15, "fell to the wrong side: " + top);
             h.succeed();
         });

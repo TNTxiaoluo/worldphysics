@@ -13,6 +13,8 @@
   "worldphysics.configuration.crushDamage.tooltip": "被倒下的东西砸到时的伤害倍数。1 为正常，2 为两倍，0 为不受伤。",
   "worldphysics.configuration.loadLimits": "太重会断",
   "worldphysics.configuration.loadLimits.tooltip": "悬空太长或挂得太重的部分会断裂掉落。",
+  "worldphysics.configuration.fractures": "摔得太重会裂开",
+  "worldphysics.configuration.fractures.tooltip": "倒下的东西狠狠砸到地上时按材料裂开：玻璃会碎，石头断成几截，木头和金属很结实。",
   "worldphysics.configuration.strength": "材料结实程度",
   "worldphysics.configuration.strength.tooltip": "所有材料的承重倍数。1 为正常，2 为两倍结实，越大越不容易断。",
   "worldphysics.configuration.maxBlocksPerStructure": "单个结构最多方块数",

@@ -9,6 +9,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.common.Tags;
@@ -109,11 +110,15 @@ final class Stress {
 
     /** Bending moment (mass times blocks) that a single block of this material stands. A log weighs 0.5, dirt 1, stone 2, metal 4. */
     static double strength(final ServerLevel level, final BlockPos pos, final BlockState state) {
+        return strength(state, state.getBlock() instanceof SlantedBlock ? SlantedBlock.source(level, pos) : null);
+    }
+
+    /** @param source the original block of a cut one, or null */
+    static double strength(final BlockState state, final @Nullable BlockState source) {
         if (state.getBlock() instanceof final NotchedLogBlock notched) {
-            final BlockState whole = notched instanceof SlantedBlock ? SlantedBlock.source(level, pos) : notched.log().defaultBlockState();
-            return strength(level, pos, whole) * NOTCHED[NotchedLogBlock.total(state) - 1];
+            return strength(source != null ? source : notched.log().defaultBlockState(), null) * NOTCHED[NotchedLogBlock.total(state) - 1];
         }
-        if (state.getDestroySpeed(level, pos) < 0) {
+        if (state.getDestroySpeed(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) < 0) {
             return 1.0E9; // bedrock and the like
         }
         if (state.is(STRONG)) {
@@ -370,8 +375,8 @@ final class Stress {
                 for (int y = run.lo; y <= run.hi; y++) {
                     final BlockPos pos = new BlockPos(run.x, y, run.z);
                     final BlockState state = this.world.state(run.x, y, run.z);
-                    run.weight += state.getBlock() instanceof SlantedBlock ? Balance.mass(this.level, pos)
-                            : this.masses.computeIfAbsent(state, s -> Balance.mass(this.level, pos));
+                    run.weight += state.getBlock() instanceof SlantedBlock ? Masses.at(this.level, pos)
+                            : this.masses.computeIfAbsent(state, s -> Masses.at(this.level, pos));
                 }
             }
             run.load = run.weight;

@@ -1,7 +1,5 @@
 package dev.worldphysics;
 
-import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
-import dev.ryanhcode.sable.sublevel.SubLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -29,11 +27,11 @@ public final class PhysicsTests {
         }
     }
 
-    private static List<SubLevel> structures(final GameTestHelper h) {
+    private static List<FallingStructure> structures(final GameTestHelper h) {
         final AABB box = h.getBounds().inflate(2);
-        final List<SubLevel> found = new ArrayList<>();
-        for (final SubLevel s : SubLevelContainer.getContainer(h.getLevel()).getAllSubLevels()) {
-            final var p = s.logicalPose().position();
+        final List<FallingStructure> found = new ArrayList<>();
+        for (final FallingStructure s : Structures.in(h.getLevel())) {
+            final var p = s.body.position;
             if (!s.isRemoved() && box.contains(p.x(), p.y(), p.z())) {
                 found.add(s);
             }
@@ -70,7 +68,7 @@ public final class PhysicsTests {
         final double[] maxTilt = {0};
         for (int t = 14; t < 100; t++) {
             h.runAtTickTime(t, () -> structures(h).forEach(s -> {
-                final double up = s.logicalPose().orientation().transform(new Vector3d(0, 1, 0)).y;
+                final double up = s.body.rotation.transform(new Vector3d(0, 1, 0)).y;
                 maxTilt[0] = Math.max(maxTilt[0], Math.toDegrees(Math.acos(Math.clamp(up, -1, 1))));
             }));
         }
@@ -174,12 +172,12 @@ public final class PhysicsTests {
             expect(h, 1);
             h.assertBlockPresent(Blocks.AIR, new BlockPos(6, 2, 5));
             h.assertTrue(h.getEntities(net.minecraft.world.entity.EntityType.ITEM).isEmpty(), "something dropped as an item");
-            final var plot = structures(h).getFirst().getPlot().getBoundingBox();
             int torches = 0;
             int diamonds = 0;
-            for (final BlockPos p : BlockPos.betweenClosed(plot.minX(), plot.minY(), plot.minZ(), plot.maxX(), plot.maxY(), plot.maxZ())) {
-                torches += h.getLevel().getBlockState(p).is(Blocks.WALL_TORCH) ? 1 : 0;
-                if (h.getLevel().getBlockEntity(p) instanceof final net.minecraft.world.level.block.entity.ChestBlockEntity chest) {
+            final FallingStructure fallen = structures(h).getFirst();
+            for (int i = 0; i < fallen.states.length; i++) {
+                torches += fallen.states[i].is(Blocks.WALL_TORCH) ? 1 : 0;
+                if (fallen.blockEntity(i, BlockPos.ZERO) instanceof final net.minecraft.world.level.block.entity.ChestBlockEntity chest) {
                     diamonds += chest.getItem(0).getCount();
                 }
             }
@@ -370,9 +368,9 @@ public final class PhysicsTests {
             }
         }
         h.runAtTickTime(600, () -> {
-            final var all = SubLevelContainer.getContainer(level).getAllSubLevels();
+            final var all = Structures.in(level);
             WorldPhysics.LOGGER.info("TEST untouched terrain: {} structures, surface block {}", all.size(), level.getBlockState(level.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.OCEAN_FLOOR, BlockPos.ZERO).below()));
-            all.forEach(s -> WorldPhysics.LOGGER.info("TEST loose: {} at {}", h.getLevel().getServer().getLevel(net.minecraft.world.level.Level.END).getBlockState(new BlockPos(s.getPlot().getBoundingBox().minX(), s.getPlot().getBoundingBox().minY(), s.getPlot().getBoundingBox().minZ())), s.logicalPose().position()));
+            all.forEach(s -> WorldPhysics.LOGGER.info("TEST loose: {} at {}", s.states[0], s.body.position));
             h.assertTrue(all.isEmpty(), all.size() + " structures came loose without anybody touching the world");
             h.succeed();
         });
@@ -399,21 +397,18 @@ public final class PhysicsTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 60, batch = "clear")
-    public static void clearRemovesOnlyOwn(final GameTestHelper h) {
+    public static void clearRemovesAll(final GameTestHelper h) {
         floor(h);
         h.setBlock(5, 1, 5, Blocks.STONE);
         h.setBlock(5, 2, 5, Blocks.STONE);
-        final BlockPos other = h.absolutePos(new BlockPos(9, 3, 9));
-        h.getLevel().setBlock(other, Blocks.GOLD_BLOCK.defaultBlockState(), 2);
-        dev.ryanhcode.sable.api.SubLevelAssemblyHelper.assembleBlocks(h.getLevel(), other, List.of(other),
-                new dev.ryanhcode.sable.companion.math.BoundingBox3i(other.getX(), other.getY(), other.getZ(), other.getX(), other.getY(), other.getZ()));
         h.runAtTickTime(5, () -> h.setBlock(5, 1, 5, Blocks.AIR));
         h.runAtTickTime(10, () -> {
-            expect(h, 2);
-            CollapseManager.clear(h.getLevel());
+            expect(h, 1);
+            h.assertTrue(CollapseManager.clear(h.getLevel()) >= 1, "count");
         });
         h.runAtTickTime(15, () -> {
-            expect(h, 1);
+            expect(h, 0);
+            h.assertTrue(Structures.in(h.getLevel()).isEmpty(), "left over");
             h.succeed();
         });
     }

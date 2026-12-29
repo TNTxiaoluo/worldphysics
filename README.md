@@ -2,40 +2,50 @@
 
 让整个 Minecraft 世界都有物理效果的模组：没有支撑的东西会真的倒下、砸下来，太重会断。
 
-作者：**TNTxiaoluo**　当前版本：**1.0.0**
+作者：**TNTxiaoluo**　当前版本：**2.0.0-beta5（测试版）**
 
 [English below](#english)
 
-![四分之一方块](docs/quarters.png)
+![倒塌物上的机关、火和岩浆](docs/beta5.png)
+
+2.0.0 使用自己写的物理引擎，**不再需要 Sable**。
 
 ## 支持的版本和前置模组
 
-| | 支持范围 | 测试时用的版本 |
-|---|---|---|
-| Minecraft（Java 版） | 只支持 1.21.1 | 1.21.1 |
-| 加载器 NeoForge | 21.1.228 及以上的 21.1.x | 21.1.269 |
-| **前置模组 [Sable](https://modrinth.com/mod/sable)（必装）** | 2.0.7 及以上、2.1.0 以下 | 2.0.7 |
-| Java | 21 | 21 |
+| Minecraft（Java 版） | 加载器 | 还需要 | Java |
+|---|---|---|---|
+| 1.21.1 | NeoForge 21.1.228 及以上的 21.1.x | 无 | 21 |
+| 1.21.2 到 1.21.11 | Fabric Loader 0.20.1 及以上 | Fabric API | 21 |
+| 26.1 到 26.4.1 | Fabric Loader 0.20.1 及以上 | Fabric API | 25 |
 
-- 不支持 Fabric、Forge，也不支持其他 Minecraft 版本。
-- 除了 Sable 不需要别的前置。机械动力（Create）可装可不装。
-- 联机时服务器和每个玩家都要安装本模组和 Sable。
-- 如果装了 Sodium（钠），Sable 要求它是 0.8.14-beta.3 或更新的版本。
+- 每个文件只能用于文件名里写的 Minecraft 版本，放错版本时 Fabric 会提示需要哪个版本。
+- 1.21.1 没有 Fabric 版，其他版本没有 NeoForge 版，也不支持 Forge。
+- 联机时服务器和每个玩家都要安装。
+- 还没有和光影、其他模组一起测试过。
 
 ## 有什么效果
 
-- **失去支撑就倒塌**：砍断树、挖掉柱子，上面的部分会变成物理结构倒下。
+- **失去支撑就倒塌**：砍断树、挖掉柱子，上面的部分会倒下、滑动、滚动、摔碎。
 - **斜着砍**：每次只砍掉四分之一，朝砍的方向倒。其他完整方块也可以这样挖。潜行时一下挖掉整格。
 - **四分之一方块**：砍下来的碎块可以放回缺口、单独放成小斜坡，也可以四块合成一个完整方块。
-- **太重会断**：每种材料都有承重极限。悬空太长或挂得太重就会断，泥土最弱，原木和金属结实得多。
+- **太重会断**：每种材料都有承重极限。悬空太长或挂得太重就会断。
 - **会砸伤人**：倒下来的东西能砸伤甚至砸死玩家和生物。
+- **倒塌物还能用**：可以站上去、继续挖、往上放方块；门、拉杆、按钮、箱子、熔炉、活塞和红石都能用。
+- **火和岩浆**：倒塌物会着火；木头会浮在岩浆上烧掉。
 
 ## 安装
 
-1. 安装 Minecraft 1.21.1 的 NeoForge（21.1.228 或更新的 21.1.x）。
-2. 把前置模组 Sable 2.0.7 和本模组的 jar 一起放进 `mods` 文件夹。
+1. 安装上表里对应的加载器；Fabric 版还要放入对应版本的 Fabric API。
+2. 把对应版本的 World Physics 文件放进 `mods` 文件夹，只放一个。
 
 **装进已有存档之前请先备份。** 悬空很长的建筑，在附近放置或拆除方块时可能会塌。
+
+## 还没做到的
+
+- 倒塌物上的活塞直接跳到位，没有滑动过程，也推不动地形和别的倒塌物。
+- 红石线不能隔着缝隙直接连到倒塌物上的红石线，中间放方块、中继器或开关就可以。
+- 往倒塌物上倒水，水会流到旁边的世界里。
+- 世界里的漏斗不会从倒塌物的箱子里抽东西。
 
 ## 设置
 
@@ -45,16 +55,18 @@
 
 ## 自己编译
 
-需要 JDK 21 和 Gradle 8.14。把 `sable-neoforge-1.21.1-2.0.7.jar` 放进 `libs` 文件夹，然后运行：
+- **NeoForge 1.21.1**（仓库主目录）：JDK 21 和 Gradle 8.14，运行 `gradle build`，测试用 `gradle runGameTest`。
+- **Fabric**（`fabric` 文件夹）：JDK 25 和 Gradle 9.8，在该文件夹里运行 `gradle build -Pmc=1.21.5`，`-Pmc` 后面写 `fabric/versions` 里的任意一个版本。
 
-```
-gradle build
-gradle runGameTest
-```
+物理引擎在 `src/main/java/dev/worldphysics/engine`，两边共用，所以请下载整个仓库。
+
+## 旧版 1.0.0
+
+1.0.0 是基于 [Sable](https://modrinth.com/mod/sable) 的 1.21.1 NeoForge 版，[源码在这里](https://github.com/TNTxiaoluo/worldphysics/tree/49deb7b)。
 
 ## 许可证
 
-本模组的代码使用 [MIT 许可证](LICENSE)。Sable 是 ryanhcode 等人的独立作品，有自己的许可证，本仓库不包含它。本模组与 Sable 的作者、Mojang 和 Microsoft 无关。
+[MIT 许可证](LICENSE)。本模组与 Mojang 和 Microsoft 无关。
 
 ---
 
@@ -62,27 +74,32 @@ gradle runGameTest
 
 Physics for the whole Minecraft world: whatever loses its support really topples and falls, and overloaded blocks break.
 
-Author: **TNTxiaoluo**. Current version: **1.0.0**.
+Author: **TNTxiaoluo**. Current version: **2.0.0-beta5 (beta)**. Version 2 has its own physics engine and **no longer needs Sable**.
 
-| | Supported | Tested with |
-|---|---|---|
-| Minecraft (Java Edition) | 1.21.1 only | 1.21.1 |
-| NeoForge | 21.1.228 or a later 21.1.x | 21.1.269 |
-| **[Sable](https://modrinth.com/mod/sable) (required)** | 2.0.7 up to, but not including, 2.1.0 | 2.0.7 |
-| Java | 21 | 21 |
+| Minecraft (Java Edition) | Loader | Also needed | Java |
+|---|---|---|---|
+| 1.21.1 | NeoForge 21.1.228 or a later 21.1.x | nothing | 21 |
+| 1.21.2 to 1.21.11 | Fabric Loader 0.20.1 or later | Fabric API | 21 |
+| 26.1 to 26.4.1 | Fabric Loader 0.20.1 or later | Fabric API | 25 |
 
-Fabric, Forge and other Minecraft versions are not supported. Create is optional. In multiplayer, the server and every player need both this mod and Sable. If you use Sodium, Sable requires 0.8.14-beta.3 or later.
+Each file only works with the Minecraft versions in its name. In multiplayer, the server and every player need the mod. Shaders and other mods have not been tested yet.
 
-- **Collapse**: cut a tree or remove a pillar, and whatever stood on it falls as a physics structure.
+- **Collapse**: cut a tree or remove a pillar, and whatever stood on it falls, slides, rolls and breaks.
 - **Slanted chopping**: every hit takes a slanted quarter off a block, and trees fall towards the cut. Sneak to break blocks whole.
 - **Quarters**: put them back into a cut, place them as small slopes, or craft four into a full block.
 - **Load limits**: every material has a strength. Overhangs that are too long or carry too much break.
 - **Crushing**: falling structures hurt players and mobs.
+- **Fallen structures keep working**: stand on them, mine them, build on them, use their doors, levers, buttons, chests, furnaces, pistons and redstone.
+- **Fire and lava**: structures catch fire, and wood floats on lava and burns away.
 
-**Installation**: put this mod and Sable 2.0.7 into the `mods` folder. Back up existing worlds first: long overhangs may collapse when blocks near them change.
+**Installation**: put the one file for your version into the `mods` folder, for Fabric together with Fabric API. Back up existing worlds first: long overhangs may collapse when blocks near them change.
+
+**Known gaps**: pistons on structures jump without sliding and do not push terrain or other structures; redstone wire does not join wire directly across the gap; water poured on a structure runs into the world beside it; hoppers of the world do not pull from structures.
 
 **Settings**: Options > World Physics. **Commands**: `/worldphysics` shows the status, `/worldphysics on` and `/worldphysics off` switch it, `/worldphysics clear` removes collapsed structures.
 
-**Building**: JDK 21 and Gradle 8.14. Put `sable-neoforge-1.21.1-2.0.7.jar` into `libs`, then run `gradle build`. Run the tests with `gradle runGameTest`.
+**Building**: NeoForge 1.21.1 is in the main folder (JDK 21, Gradle 8.14, `gradle build`, tests with `gradle runGameTest`). Fabric is in `fabric` (JDK 25, Gradle 9.8, `gradle build -Pmc=1.21.5` with any version from `fabric/versions`). Both share the engine in `src/main/java/dev/worldphysics/engine`, so get the whole repository.
 
-**Licence**: [MIT](LICENSE). Sable is a separate work with its own licence and is not included here. Not affiliated with the authors of Sable, Mojang or Microsoft.
+**Version 1.0.0**, the add-on for Sable: [source](https://github.com/TNTxiaoluo/worldphysics/tree/49deb7b).
+
+**Licence**: [MIT](LICENSE). Not affiliated with Mojang or Microsoft.

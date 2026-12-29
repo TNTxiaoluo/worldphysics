@@ -2,25 +2,43 @@ package dev.worldphysics;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.stats.Stats;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.BoneMealItem;
+import net.minecraft.world.item.BucketItem;
+import net.minecraft.world.item.FireChargeItem;
+import net.minecraft.world.item.FlintAndSteelItem;
+import net.minecraft.world.item.HoneycombItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemUtils;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.SolidBucketItem;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.AbstractCauldronBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.TntBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
+import net.neoforged.neoforge.common.ItemAbilities;
 import org.jetbrains.annotations.Nullable;
 
-/** Puts quarters back: into a cut of the same block, or on their own as a small slope. */
+/** Puts quarters back, into a cut of the same block or on their own as a small slope, and everything else onto structures. */
 final class Placing {
     private Placing() {
     }
@@ -36,7 +54,7 @@ final class Placing {
         if (fits(level, beside, whole)) {
             return refill(context, beside, face.getOpposite());
         }
-        final BlockPlaceContext place = new BlockPlaceContext(context);
+        final BlockPlaceContext place = context instanceof final Aim aim ? aim.place() : new BlockPlaceContext(context);
         if (!place.canPlace() || !(whole instanceof final BlockItem item)) {
             return InteractionResult.FAIL;
         }
@@ -51,6 +69,96 @@ final class Placing {
         final BlockState quarter = (log == null ? SlantedBlocks.BLOCK.get() : log).defaultBlockState()
                 .setValue(NotchedLogBlock.FRONT, front).setValue(NotchedLogBlock.CUTS, 3);
         return set(context, pos, quarter, source, 3);
+    }
+
+    /** Whether it can be put onto a structure. What can be eaten is eaten. */
+    static boolean places(final ItemStack stack) {
+        return (stack.getItem() instanceof BlockItem || stack.is(SlantedBlocks.PIECE) || Chopping.PIECES.values().stream().anyMatch(stack::is)) && !stack.has(DataComponents.FOOD);
+    }
+
+    /** Tools that change the block they are used on. */
+    private static boolean works(final ItemStack stack) {
+        final Item item = stack.getItem();
+        return item instanceof FlintAndSteelItem || item instanceof FireChargeItem || item instanceof BoneMealItem || item instanceof HoneycombItem
+                || stack.canPerformAction(ItemAbilities.AXE_STRIP) || stack.canPerformAction(ItemAbilities.SHOVEL_FLATTEN) || stack.canPerformAction(ItemAbilities.HOE_TILL);
+    }
+
+    /** Whether the block itself does something with what is held against it. */
+    private static boolean takes(final BlockState state, final ItemStack stack) {
+        final Item item = stack.getItem();
+        return state.getBlock() instanceof TntBlock && (item instanceof FlintAndSteelItem || item instanceof FireChargeItem)
+                || state.getBlock() instanceof AbstractCauldronBlock && (item instanceof BucketItem || item instanceof SolidBucketItem || stack.is(Items.POTION) || stack.is(Items.GLASS_BOTTLE));
+    }
+
+    private static boolean pours(final Item item) {
+        return item instanceof final BucketItem bucket && bucket.content != Fluids.EMPTY;
+    }
+
+    /** Whether a right click with this on that block of a structure is for the structure. Both sides have to agree. */
+    static boolean acts(final ItemStack stack, final BlockState state) {
+        return places(stack) || works(stack) || pours(stack.getItem()) || takes(state, stack);
+    }
+
+    /**
+     * @param hit   in the coordinates of the structure
+     * @param block whether the block itself comes first
+     */
+    static boolean use(final ServerPlayer player, final FallingStructure structure, final BlockHitResult hit, final InteractionHand hand, final boolean block) {
+        final ItemStack stack = player.getItemInHand(hand);
+        if (stack.isEmpty() || !player.mayBuild() || !stack.isItemEnabled(player.level().enabledFeatures())) {
+            return false;
+        }
+        final BlockPos pos = hit.getBlockPos();
+        final BlockState state = structure.states[structure.cell(pos.getX(), pos.getY(), pos.getZ())];
+        if (block && takes(state, stack) && Within.run(structure, within -> state.useItemOn(stack, player.level(), player, hand, hit).consumesAction())) {
+            return true;
+        }
+        return pours(stack.getItem()) ? pour(player, structure, hit, hand) : put(player, structure, hit, hand);
+    }
+
+    /** Water does not stay in a structure, it runs into the world next to it. */
+    private static boolean pour(final ServerPlayer player, final FallingStructure structure, final BlockHitResult hit, final InteractionHand hand) {
+        final ItemStack stack = player.getItemInHand(hand);
+        final BucketItem bucket = (BucketItem) stack.getItem();
+        final ServerLevel level = player.serverLevel();
+        final Vec3 out = new Vec3(hit.getDirection().getStepX(), hit.getDirection().getStepY(), hit.getDirection().getStepZ());
+        for (final double far : new double[]{0.5, 0.1}) {
+            final BlockPos pos = BlockPos.containing(structure.toWorld(hit.getLocation().add(out.scale(far))));
+            if (level.mayInteract(player, pos) && player.mayUseItemAt(pos, structure.toWorld(hit.getDirection()), stack) && bucket.emptyContents(player, level, pos, null)) {
+                bucket.checkExtraContent(player, level, stack, pos);
+                player.awardStat(Stats.ITEM_USED.get(bucket));
+                player.setItemInHand(hand, ItemUtils.createFilledResult(stack, player, BucketItem.getEmptySuccessItem(stack, player)));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** @param hit in the coordinates of the structure */
+    static boolean put(final ServerPlayer player, final FallingStructure structure, final BlockHitResult hit, final InteractionHand hand) {
+        final ItemStack stack = player.getItemInHand(hand);
+        if (!places(stack) && !works(stack) || !player.mayBuild() || !stack.isItemEnabled(player.level().enabledFeatures())) {
+            return false;
+        }
+        final ItemStack before = stack.copy();
+        final Item kind = stack.getItem();
+        final int count = stack.getCount();
+        final boolean done = Within.run(structure, within -> {
+            final Aim aim = new Aim(player, hand, hit, structure);
+            final InteractionResult result = kind instanceof final BlockItem item ? item.place(aim.place()) : stack.useOn(aim);
+            return result.consumesAction() && (!within.refused() || kind instanceof BoneMealItem); // a tree grows as far as it can
+        });
+        if (!done) {
+            if (!ItemStack.matches(stack, before)) {
+                player.setItemInHand(hand, before);
+            }
+        } else if (kind instanceof BlockItem) {
+            player.awardStat(Stats.ITEM_USED.get(kind));
+        }
+        if (done && player.hasInfiniteMaterials()) {
+            stack.setCount(count); // bone meal and the like do not ask
+        }
+        return done;
     }
 
     /** Whether there is a cut that this quarter belongs into. */

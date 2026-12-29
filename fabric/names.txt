@@ -1,0 +1,107 @@
+# Names that changed, see preprocess/Preprocess.java: below this version | regular expression | replacement | files (optional)
+26.3 | PushReaction\.IMMOVEABLE | PushReaction.BLOCK
+26.3 | PushReaction\.PUSH_PULL | PushReaction.NORMAL
+26.3 | \bpose\.rotate\( | pose.mulPose(
+26.2 | (minecraft|mc|getInstance\(\))\.gui\.screen\(\) | $1.screen
+26.2 | (minecraft|mc|getInstance\(\))\.gui\.setScreen\( | $1.setScreen(
+26.2 | (minecraft|mc|getInstance\(\))\.gui\.overlay\(\) | $1.getOverlay()
+26.2 | minecraft\.gui\.hud\.isHidden\(\) | minecraft.options.hideGui
+26.3 | ResourceKey<(net\.minecraft\.world\.level\.levelgen\.feature\.)?Feature> | ResourceKey<net.minecraft.world.level.levelgen.feature.ConfiguredFeature<?, ?>>
+26.3 | Registries\.FEATURE\) | Registries.CONFIGURED_FEATURE)
+26.3 | new OptionsScreen\((.*)\.options\) | new OptionsScreen($1.options, false)
+26.3 | com\.mojang\.renderpearl\.api\.pipeline\.PrimitiveTopology | com.mojang.blaze3d.PrimitiveTopology
+26.2 | com\.mojang\.blaze3d\.PrimitiveTopology\.QUADS | com.mojang.blaze3d.vertex.VertexFormat.Mode.QUADS
+26.2 | gameRenderer\.gameRenderState\(\) | gameRenderer.getGameRenderState()
+26.2 | \bEntityTypes\b | EntityType
+26.2 | Blocks\.WOOL\.(\w+)\(\) | Blocks.$1_WOOL
+26.2 | Blocks\.red_WOOL | Blocks.RED_WOOL
+26.2 | Blocks\.white_WOOL | Blocks.WHITE_WOOL
+26.2 | Blocks\.STAINED_GLASS\.red\(\) | Blocks.RED_STAINED_GLASS
+26.2 | Blocks\.STAINED_GLASS\.lightBlue\(\) | Blocks.LIGHT_BLUE_STAINED_GLASS
+26.2 | world\.getConnection\(\)\. | world.getClientLevel().
+- 26.3 | poplar|context_int_provider
+26.3 | ,"worldphysics:notched_poplar_log" |  | ^(logs_that_burn|notched)\.json$
+26.1 | PayloadTypeRegistry\.serverboundPlay\(\) | PayloadTypeRegistry.playC2S()
+26.1 | PayloadTypeRegistry\.clientboundPlay\(\) | PayloadTypeRegistry.playS2C()
+26.1 | fabric\.api\.creativetab\.v1\.CreativeModeTabEvents | fabric.api.itemgroup.v1.ItemGroupEvents
+26.1 | CreativeModeTabEvents\.modifyOutputEvent | ItemGroupEvents.modifyEntriesEvent
+26.1 | FuelValueEvents | FuelRegistryEvents
+26.1 | ServerLevelEvents | ServerWorldEvents
+26.1 | END_LEVEL_TICK | END_WORLD_TICK
+26.1 | AFTER_CLIENT_LEVEL_CHANGE | AFTER_CLIENT_WORLD_CHANGE
+26.1 | ClientLevelEvents | ClientWorldEvents
+26.1 | chunk\.getPos\(\)\.([xz])\(\) | chunk.getPos().$1
+26.1 | ChunkPos\.pack\( | ChunkPos.asLong(
+26.1 | p\.sendOverlayMessage\((.*)\)\); | p.displayClientMessage($1, true));
+26.1 | net\.minecraft\.client\.renderer\.block\.BlockAndTintGetter | net.minecraft.world.level.BlockAndTintGetter
+26.1 | net\.minecraft\.client\.renderer\.block\.dispatch\.BlockStateModelPart | net.minecraft.client.renderer.block.model.BlockModelPart
+26.1 | net\.minecraft\.client\.renderer\.block\.dispatch\. | net.minecraft.client.renderer.block.model.
+26.1 | \bBlockStateModelPart\b | BlockModelPart
+26.1 | net\.minecraft\.client\.resources\.model\.geometry\.BakedQuad | net.minecraft.client.renderer.block.model.BakedQuad
+26.1 | net\.minecraft\.client\.resources\.model\.cuboid\. | net.minecraft.client.renderer.block.model.
+26.1 | net\.fabricmc\.fabric\.api\.client\.renderer\.v1 | net.fabricmc.fabric.api.renderer.v1
+26.1 | client\.renderer\.state\.level\.CameraRenderState | client.renderer.state.CameraRenderState
+26.1 | net\.minecraft\.util\.LightCoordsUtil | net.minecraft.client.renderer.LightTexture
+26.1 | LightCoordsUtil | LightTexture
+26.1 | ChunkSectionLayerHelper\.getMovingBlockRenderType | RenderLayerHelper.getMovingBlockLayer
+26.1 | gameRenderer\.get[gG]ameRenderState\(\)\.windowRenderState\.appropriateLineWidth | getWindow().getAppropriateLineWidth()
+26.1 | \.assemble\(input\) | .assemble(input, h.getLevel().registryAccess())
+26.1 | \.options, false\) | .options)
+26.1 | world\.getClientLevel\(\) | world.getClientWorld()
+1.21.11 | \bIdentifier\b | ResourceLocation
+1.21.11 | \.identifier\(\) | .location()
+1.21.11 | world\.entity\.projectile\.arrow\.AbstractArrow | world.entity.projectile.AbstractArrow
+1.21.11 | client\.renderer\.rendertype\.RenderTypes? | client.renderer.RenderType
+1.21.11 | RenderTypes\.linesTranslucent\(\) | RenderType.lines()
+1.21.11 | ARGB\.black\((\d+)\) | ARGB.color($1, 0)
+1.21.11 | EntityDataAccessor<Quaternionfc> | EntityDataAccessor<Quaternionf>
+1.21.11 | Vector3fc | Vector3f | QuarterItemModel\.java
+1.21.11 | world\.entity\.projectile\.arrow\. | world.entity.projectile.
+1.21.11 | world\.entity\.projectile\.throwableitemprojectile\. | world.entity.projectile.
+1.21.11 | world\.entity\.npc\.villager\. | world.entity.npc.
+1.21.11 | world\.level\.gamerules\.GameRules | world.level.GameRules
+1.21.11 | \bh\.assertTrue\( | Check.that(h, | Tests\.java
+1.21.9 | net\.minecraft\.world\.entity\.ContainerUser | net.minecraft.world.entity.player.Player
+1.21.9 | \bContainerUser\b | Player
+1.21.9 | net\.minecraft\.world\.entity\.ItemOwner | net.minecraft.world.entity.LivingEntity
+1.21.9 | \bItemOwner\b | LivingEntity
+1.21.9 | "ClientLevelMixin", | "ClientLevelMixin", "ParticleEngineMixin", | worldphysics\.mixins\.json
+1.21.6 | net\.minecraft\.world\.level\.storage\.Value(Input|Output) | dev.worldphysics.Value$1
+1.21.6 | \bServerLevel level = player\.level\(\); | ServerLevel level = player.serverLevel();
+1.21.6 | net\.minecraft\.client\.renderer\.chunk\.ChunkSectionLayer | net.minecraft.client.renderer.RenderType
+1.21.6 | \bChunkSectionLayer\b | RenderType
+1.21.6 | renderer\.v1\.mesh\.ShadeMode | renderer.v1.material.ShadeMode
+1.21.5 | net\.minecraft\.client\.renderer\.block\.model\.BlockStateModel\b | net.minecraft.client.resources.model.BakedModel
+1.21.5 | \bBlockStateModel\b | BakedModel
+1.21.5 | \bquad\.(sprite|tintIndex|vertices|direction)\(\) | quad.get$1()
+1.21.5 | \bquad\.get([a-z]) | quad.GET$1
+1.21.5 | \bquad\.GETs | quad.getS
+1.21.5 | \bquad\.GETt | quad.getT
+1.21.5 | \bquad\.GETv | quad.getV
+1.21.5 | \bquad\.GETd | quad.getD
+1.21.5 | \bquad\.shade\(\) | quad.isShade()
+1.21.5 | \bquad\.lightEmission\(\) | quad.getLightEmission()
+1.21.5 | \bmodel\.particleIcon\(\) | model.getParticleIcon()
+1.21.5 | RenderLayerHelper\.getMovingBlockLayer\(layer\) | layer == RenderType.translucent() ? RenderType.translucentMovingBlock() : layer
+1.21.5 | getInventory\(\)\.getNonEquipmentItems\(\) | getInventory().items
+1.21.5 | \.getMainHandItem\(\)\.canDestroyBlock\( | .getMainHandItem().getItem().canAttackBlock(
+1.21.5 | newContents\[i\]\.read\( | new ValueInput(newContents[i]).read(
+1.21.5 | "ParticleEngineMixin", | "ParticleEngineMixin", "TerrainParticleMixin", | worldphysics\.mixins\.json
+- 1.21.5 | blockstates
+1.21.5 | net\.fabricmc\.fabric\.api\.gametest\.v1\.GameTest\b | net.minecraft.gametest.framework.GameTest
+1.21.5 | @GameTest\(structure = "worldphysics:empty", maxTicks = | @GameTest(template = "worldphysics:empty", timeoutTicks =
+1.21.5 | , environment = "worldphysics: | , batch = "
+1.21.5 | \bh\.getBlockEntity\((new BlockPos\([^)]*\)|pos), ([\w.]+)\.class\) | (($2) h.getBlockEntity($1)) | .*Tests\.java
+1.21.5 | \.getIntOr\(("[a-z_]+"), 0\) | .getInt($1) | .*Tests\.java
+1.21.4 | renderer\.v1\.Renderer\.get\(\) | renderer.v1.RendererAccess.INSTANCE.getRenderer()
+- 1.21.4 | pale_oak
+- 1.21.4 | assets/worldphysics/items
+1.21.4 | ,"worldphysics:notched_pale_oak_log" |  | ^(logs_that_burn|notched)\.json$
+1.21.4 | Items\.CHERRY_LOG, Items\.PALE_OAK_LOG, | Items.CHERRY_LOG, | .*Tests\.java
+1.21.4 | net\.fabricmc\.fabric\.api\.client\.gametest\.v1\.(?:context\.|screenshot\.)?([A-Z]\w+); | dev.worldphysics.Stage.$1;
+1.21.4 | "fabric-client-gametest": \[ | "client": ["dev.worldphysics.Stage"], "fabric-client-gametest": [ | fabric\.mod\.json
++ 1.21.4 | assets/worldphysics/models/item
+1.21.4 | \.getInt\("cooking_time_spent"\) | .getInt("CookTime") | .*Tests\.java
+1.21.4 | "mixins": \["GameTestServerMixin"\], | "mixins": ["GameTestServerMixin"], "client": ["MouseHandlerAccessor"], | gametest\.mixins\.json
+26.2 | "MinecraftMixin", | "LevelRendererMixin", "MinecraftMixin", | worldphysics\.mixins\.json
+26.1 | "LevelRendererMixin", "MinecraftMixin", | "MinecraftMixin", | worldphysics\.mixins\.json

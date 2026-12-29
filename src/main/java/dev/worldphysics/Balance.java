@@ -1,6 +1,5 @@
 package dev.worldphysics;
 
-import dev.ryanhcode.sable.physics.config.block_properties.PhysicsBlockPropertyHelper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -18,16 +17,6 @@ final class Balance {
     private Balance() {
     }
 
-    static double mass(final ServerLevel level, final BlockPos pos) {
-        final BlockState state = level.getBlockState(pos);
-        if (state.getBlock() instanceof NotchedLogBlock) {
-            final BlockState whole = state.getBlock() instanceof SlantedBlock ? SlantedBlock.source(level, pos)
-                    : ((NotchedLogBlock) state.getBlock()).log().defaultBlockState();
-            return PhysicsBlockPropertyHelper.getMass(level, pos, whole) * (4 - NotchedLogBlock.total(state)) / 4;
-        }
-        return PhysicsBlockPropertyHelper.getMass(level, pos, state);
-    }
-
     /**
      * @param carried the blocks standing on an upright notch
      * @return the horizontal direction in which they tip over, or null if they stay
@@ -36,7 +25,7 @@ final class Balance {
         double minX = Double.MAX_VALUE, minZ = Double.MAX_VALUE, maxX = -Double.MAX_VALUE, maxZ = -Double.MAX_VALUE;
         double total = 0, x = 0, z = 0;
         for (final BlockPos pos : carried) {
-            final double mass = mass(level, pos);
+            final double mass = Masses.at(level, pos);
             total += mass;
             x += mass * (pos.getX() + 0.5);
             z += mass * (pos.getZ() + 0.5);
@@ -69,7 +58,7 @@ final class Balance {
         final Direction.Axis axis = state.getValue(NotchedLogBlock.AXIS);
         double load = 0;
         for (final BlockPos pos : carried) {
-            load += mass(level, pos) * Math.abs(pos.get(axis) - notch.get(axis));
+            load += Masses.at(level, pos) * Math.abs(pos.get(axis) - notch.get(axis));
         }
         return load > BEAM[Math.min(NotchedLogBlock.total(state), 3) - 1];
     }

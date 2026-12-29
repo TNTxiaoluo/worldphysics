@@ -1,0 +1,41 @@
+{
+  "required": true,
+  "package": "dev.worldphysics.mixin",
+  "compatibilityLevel": "JAVA_${java}",
+  "mixins": [
+    "AbstractArrowMixin",
+    "BlockStateBaseMixin",
+    "BrewingData",
+    "EntityMixin",
+    "ExplosionDamageCalculatorMixin",
+    "FluidStateMixin",
+    "FurnaceData",
+    "FurnaceResultSlotMixin",
+    "InventoryMixin",
+    "LevelChunkMixin",
+    "LevelMixin",
+    "LevelTicksMixin",
+    "LiquidBlockMixin",
+    "LivingEntityMixin",
+    "PlayerMixin",
+    "ProjectileMixin",
+    "ProjectileUtilMixin",
+    "RecipeMapMixin",
+    "ServerExplosionMixin",
+    "ServerGamePacketListenerImplMixin",
+    "ServerLevelMixin",
+    "ServerPlayerGameModeMixin",
+    "ServerPlayerMixin",
+    "SignalGetterMixin",
+    "StackedItemContentsMixin"
+  ],
+  "client": [
+    "ClientLevelMixin",
+    "MinecraftMixin",
+    "MultiPlayerGameModeMixin",
+    "OptionsScreenMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

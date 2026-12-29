@@ -1,0 +1,79 @@
+// One source for all versions of Minecraft: gradle build -Pmc=1.21.5
+plugins {
+    id 'net.fabricmc.fabric-loom' version "${loom_version}" apply false
+    id 'net.fabricmc.fabric-loom-remap' version "${loom_version}" apply false
+}
+
+def mc = findProperty('mc') ?: '26.4.1'
+def settings = new Properties()
+file("versions/${mc}.properties").withInputStream { settings.load(it) }
+def obfuscated = mc.startsWith('1.')
+apply plugin: obfuscated ? 'net.fabricmc.fabric-loom-remap' : 'net.fabricmc.fabric-loom'
+
+version = mod_version
+group = 'dev.worldphysics'
+base { archivesName = "worldphysics-fabric-${settings.name ?: mc}" }
+layout.buildDirectory = file("${findProperty('outDir') ?: 'build'}/${mc}")
+
+// The physics engine knows nothing about Minecraft; every version of the mod uses the same files.
+def engine = new File(rootDir.parentFile, 'src/main/java/dev/worldphysics/engine')
+def generated = layout.buildDirectory.dir('generated').get().asFile
+def prepare = tasks.register('prepareSources', Exec) {
+    inputs.files(fileTree('src'), fileTree('preprocess'), file('names.txt'), fileTree(engine))
+    outputs.dir(generated)
+    commandLine "${System.getProperty('java.home')}/bin/java", 'preprocess/Preprocess.java', mc, 'names.txt',
+            'src/main/java', "$generated/main", 'src/main/resources', "$generated/resources", engine, "$generated/engine/dev/worldphysics/engine",
+            'src/gametest/java', "$generated/gametest", 'src/gametest/resources', "$generated/gametest-resources"
+}
+sourceSets {
+    main {
+        java.srcDirs = ["$generated/main", "$generated/engine"]
+        resources.srcDirs = ["$generated/resources"]
+    }
+    gametest {
+        java.srcDirs = ["$generated/gametest"]
+        resources.srcDirs = ["$generated/gametest-resources"]
+        compileClasspath += main.compileClasspath + main.output
+    }
+}
+['compileJava', 'processResources', 'compileGametestJava', 'processGametestResources'].each { tasks.named(it) { dependsOn prepare } }
+
+// The tests as a mod of their own, to run them with the packed jar: gradle testMod
+def testJar = tasks.register('testJar', Jar) {
+    from sourceSets.gametest.output
+    archiveClassifier = obfuscated ? 'tests-named' : 'tests'
+    destinationDirectory = layout.buildDirectory.dir(obfuscated ? 'devlibs' : 'libs')
+}
+if (obfuscated) {
+    tasks.register('remapTestJar', net.fabricmc.loom.task.RemapJarTask) {
+        inputFile = testJar.flatMap { it.archiveFile }
+        archiveClassifier = 'tests'
+        addNestedDependencies = false
+        classpath.from(sourceSets.main.output, sourceSets.main.compileClasspath)
+    }
+}
+tasks.register('testMod') { dependsOn obfuscated ? 'remapTestJar' : testJar }
+
+dependencies {
+    minecraft "com.mojang:minecraft:${mc}"
+    if (obfuscated) {
+        mappings loom.officialMojangMappings()
+    }
+    add(obfuscated ? 'modImplementation' : 'implementation', "net.fabricmc:fabric-loader:${settings.loader}")
+    add(obfuscated ? 'modImplementation' : 'implementation', "net.fabricmc.fabric-api:fabric-api:${settings.fabric_api}")
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = settings.java as int
+}
+
+jar {
+    from file('LICENSE')
+}
+
+processResources {
+    def values = [version: project.version, minecraft: settings.range ?: mc, java: settings.java, loader: settings.loader]
+    inputs.properties values
+    filesMatching(['fabric.mod.json', 'worldphysics.mixins.json']) { expand values }
+}
