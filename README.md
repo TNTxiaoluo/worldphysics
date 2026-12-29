@@ -6,8 +6,6 @@
 
 [English below](#english)
 
-![倒塌物上的机关、火和岩浆](docs/beta5.png)
-
 2.0.0 使用自己写的物理引擎，**不再需要 Sable**。
 
 ## 支持的版本和前置模组
