@@ -49,6 +49,9 @@ public final class Body implements Solid {
     final double[] corners;
     /** The corners and the middles of the outer edges. Two bodies often meet edge on edge. */
     final double[] points;
+    /** The points sorted into neighbourhoods: middle and radius of each, and where its points start in the order. Only made when needed. */
+    private double[] crowds;
+    private int[] crowdStart, crowdOrder;
     /** Per point: which way the body is, seen from there. Zero where that is not clear. */
     final double[] inward;
     /** Middle of every cube relative to the centre of mass. */
@@ -291,6 +294,86 @@ public final class Body implements Solid {
     int number(final int x, final int y, final int z) {
         return x >= this.minX && y >= this.minY && z >= this.minZ && x < this.minX + this.sizeX && y < this.minY + this.sizeY && z < this.minZ + this.sizeZ
                 ? this.numbers[this.index(x, y, z)] - 1 : -1;
+    }
+
+    /** Edge of a neighbourhood of points. */
+    private static final int CROWD = 4;
+
+    private void crowds() {
+        final int n = this.points.length / 3;
+        final long[] keys = new long[n];
+        for (int i = 0; i < n; i++) {
+            final long x = (long) Math.floor((this.points[3 * i] + this.center.x - this.minX) / CROWD) + 1, y = (long) Math.floor((this.points[3 * i + 1] + this.center.y - this.minY) / CROWD) + 1,
+                    z = (long) Math.floor((this.points[3 * i + 2] + this.center.z - this.minZ) / CROWD) + 1;
+            keys[i] = (x * (this.sizeY / CROWD + 3) + y) * (this.sizeZ / CROWD + 3) + z << 32 | i;
+        }
+        Arrays.sort(keys);
+        this.crowdOrder = new int[n];
+        int[] start = new int[n + 1];
+        int count = 0;
+        for (int i = 0; i < n; i++) {
+            this.crowdOrder[i] = (int) keys[i];
+            if (i == 0 || keys[i] >> 32 != keys[i - 1] >> 32) {
+                start[count++] = i;
+            }
+        }
+        start[count] = n;
+        this.crowdStart = Arrays.copyOf(start, count + 1);
+        final double[] found = new double[4 * count];
+        for (int k = 0; k < count; k++) {
+            final double[] low = {Double.MAX_VALUE, Double.MAX_VALUE, Double.MAX_VALUE}, high = {-Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE};
+            for (int i = start[k]; i < start[k + 1]; i++) {
+                for (int axis = 0; axis < 3; axis++) {
+                    final double at = this.points[3 * this.crowdOrder[i] + axis];
+                    low[axis] = Math.min(low[axis], at);
+                    high[axis] = Math.max(high[axis], at);
+                }
+            }
+            double square = 0;
+            for (int axis = 0; axis < 3; axis++) {
+                found[4 * k + axis] = (low[axis] + high[axis]) / 2;
+                square += (high[axis] - low[axis]) * (high[axis] - low[axis]) / 4;
+            }
+            found[4 * k + 3] = Math.sqrt(square) + 1.0E-6;
+        }
+        this.crowds = found;
+    }
+
+    /**
+     * The points of this body that are close to a cube of another one, in ascending order.
+     *
+     * @param turn and at lead from here into the coordinates of the other body's cubes
+     */
+    int[] closeTo(final Body other, final Matrix3d turn, final Vector3d at, final double far) {
+        if (this.crowds == null) {
+            this.crowds();
+        }
+        int[] found = new int[16];
+        int n = 0;
+        final Vector3d p = new Vector3d();
+        for (int k = 0; k < this.crowdStart.length - 1; k++) {
+            turn.transform(this.crowds[4 * k], this.crowds[4 * k + 1], this.crowds[4 * k + 2], p).add(at);
+            if (!other.inBox(p, far + this.crowds[4 * k + 3])) {
+                continue;
+            }
+            for (int i = this.crowdStart[k]; i < this.crowdStart[k + 1]; i++) {
+                final int point = this.crowdOrder[i];
+                turn.transform(this.points[3 * point], this.points[3 * point + 1], this.points[3 * point + 2], p).add(at);
+                if (other.inBox(p, far) && other.close(p, far)) {
+                    if (n == found.length) {
+                        found = Arrays.copyOf(found, 2 * n);
+                    }
+                    found[n++] = point;
+                }
+            }
+        }
+        found = Arrays.copyOf(found, n);
+        Arrays.sort(found);
+        return found;
+    }
+
+    private boolean inBox(final Vector3d p, final double far) {
+        return p.x > this.minX - far && p.y > this.minY - far && p.z > this.minZ - far && p.x < this.minX + this.sizeX + far && p.y < this.minY + this.sizeY + far && p.z < this.minZ + this.sizeZ + far;
     }
 
     /** Whether a cube is no further away than that along any axis. */

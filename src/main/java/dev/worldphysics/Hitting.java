@@ -85,7 +85,7 @@ final class Hitting {
     }
 
     static void registerPayloads(final RegisterPayloadHandlersEvent event) {
-        event.registrar("2")
+        event.registrar("3")
                 .playToServer(Hit.TYPE, Hit.CODEC, (hit, context) -> receive((ServerPlayer) context.player(), hit))
                 .playToServer(Opening.Use.TYPE, Opening.Use.CODEC, (use, context) -> Opening.receive((ServerPlayer) context.player(), use))
                 .playToClient(Blocks.TYPE, Blocks.CODEC, (blocks, context) -> {
@@ -97,7 +97,9 @@ final class Hitting {
                     if (context.player().level().getEntity(changed.structure) instanceof final FallingStructure structure) {
                         structure.show(changed.blocks);
                     }
-                });
+                })
+                .playToClient(Sliding.Slide.TYPE, Sliding.Slide.CODEC, (slide, context) -> Sliding.take(context.player().level(), slide))
+                .playToClient(Sliding.Moved.TYPE, Sliding.Moved.CODEC, (moved, context) -> Sliding.take(context.player().level(), moved));
     }
 
     /** Share of the block a player gets through per tick. */
@@ -112,7 +114,7 @@ final class Hitting {
             return;
         }
         final int cell = structure.cell(hit.block.getX(), hit.block.getY(), hit.block.getZ());
-        if (cell < 0) {
+        if (cell < 0 || Flowing.wet(structure.states[cell])) {
             return;
         }
         final Vec3 middle = structure.middle(cell);

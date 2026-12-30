@@ -1,6 +1,7 @@
 # Names that changed, see preprocess/Preprocess.java: below this version | regular expression | replacement | files (optional)
 26.3 | PushReaction\.IMMOVEABLE | PushReaction.BLOCK
 26.3 | PushReaction\.PUSH_PULL | PushReaction.NORMAL
+26.3 | PushReaction\.IGNORE_ENTITY | PushReaction.IGNORE
 26.3 | \bpose\.rotate\( | pose.mulPose(
 26.2 | (minecraft|mc|getInstance\(\))\.gui\.screen\(\) | $1.screen
 26.2 | (minecraft|mc|getInstance\(\))\.gui\.setScreen\( | $1.setScreen(

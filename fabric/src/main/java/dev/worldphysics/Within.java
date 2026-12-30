@@ -80,7 +80,9 @@ public final class Within {
     private final Map<BlockPos, @Nullable BlockEntity> entities = new HashMap<>();
     /** Items, lit TNT and the like that came into being. */
     private final List<Entity> made = new ArrayList<>();
-    private boolean refused;
+    private boolean refused, pouring;
+    /** What pistons moved, for whoever watches. */
+    private final List<Sliding.Slide> slides = new ArrayList<>();
     /** Pistons and notes wait until everything else is done, as in the world. */
     private final ArrayDeque<Runnable> events = new ArrayDeque<>();
 
@@ -140,7 +142,7 @@ public final class Within {
     }
 
     /** A look at the real world in between. */
-    private <T> T outside(final Supplier<T> look) {
+    <T> T outside(final Supplier<T> look) {
         this.set(null);
         try {
             return look.get();
@@ -197,7 +199,11 @@ public final class Within {
         if (old == state || !(this.level instanceof final ServerLevel on)) {
             return false;
         }
-        if (state.getBlock() instanceof NetherPortalBlock || old.isAir() && !this.outside(() -> this.room(at, state, true))) {
+        final boolean liquid = state.getBlock() instanceof LiquidBlock;
+        if (liquid && (Flowing.wet(state) ? !this.pouring : old.getBlock() instanceof LiquidBlock)) {
+            return false; // see Flowing
+        }
+        if (state.getBlock() instanceof NetherPortalBlock || liquid && !this.pouring || !this.pouring && (old.isAir() || Flowing.wet(old)) && !state.isAir() && !this.outside(() -> this.room(at, state))) {
             this.refused = true;
             return false;
         }
@@ -248,6 +254,24 @@ public final class Within {
         return true;
     }
 
+    /** Water comes and goes. */
+    void pour(final Map<BlockPos, BlockState> water) {
+        this.pouring = true;
+        water.forEach((pos, state) -> {
+            if (!state.isAir()) {
+                Flowing.wash((ServerLevel) this.level, pos, this.state(pos));
+            }
+            this.level.setBlock(pos, state, Block.UPDATE_ALL);
+        });
+        this.pouring = false;
+    }
+
+    /** Whether the world leaves room for water there. */
+    boolean open(final BlockPos pos) {
+        final BlockPos at = this.toWorld(pos);
+        return this.structure.states.length + this.changes.size() < Config.MAX_BLOCKS.get() && this.outside(() -> this.level.isInWorldBounds(at) && !Materials.isFull(this.level.getBlockState(at)));
+    }
+
     /** Ticks for switches and the like. Leaves, sand and water stay as they are while they lie around. */
     public void schedule(final ScheduledTick<?> tick) {
         if (tick.type() instanceof final Block block && works(block) && !this.scheduled(tick.pos(), block)) {
@@ -282,7 +306,7 @@ public final class Within {
         }
     }
 
-    /** What moves is found by the rules of the game, but it arrives at once, without sliding. Nothing is pushed into terrain. */
+    /** What moves is found by the rules of the game. It arrives at once, only players see it slide. For terrain and other structures see Pushing. */
     private void piston(final BlockPos pos, final boolean out) {
         final BlockState base = this.state(pos);
         if (!(base.getBlock() instanceof PistonBaseBlock) || base.getValue(PistonBaseBlock.EXTENDED) == out || !(this.level instanceof final ServerLevel on)) {
@@ -297,6 +321,10 @@ public final class Within {
         if (!out && head.is(Blocks.PISTON_HEAD)) {
             this.changes.put(arm, Blocks.AIR.defaultBlockState()); // it is in nobodys way
             after.put(arm, Blocks.AIR.defaultBlockState());
+        }
+        final Map<BlockPos, BlockState> slide = new HashMap<>();
+        if (!out && head.is(Blocks.PISTON_HEAD)) {
+            slide.put(pos, head);
         }
         final Map<BlockPos, BlockState> before = new HashMap<>(Map.of(pos, base, arm, head));
         if (out || sticky && this.pulls(arm.relative(way), way)) {
@@ -319,13 +347,18 @@ public final class Within {
                     before.putIfAbsent(p.relative(to), this.state(p.relative(to)));
                     after.put(p, Blocks.AIR.defaultBlockState());
                 });
-                pushed.forEach((p, state) -> after.put(p.relative(to), state));
+                pushed.forEach((p, state) -> {
+                    after.put(p.relative(to), state);
+                    slide.put(p.relative(to), state);
+                });
             }
             if (out) {
                 after.put(arm, Blocks.PISTON_HEAD.defaultBlockState().setValue(PistonHeadBlock.FACING, way)
                         .setValue(PistonHeadBlock.TYPE, sticky ? PistonType.STICKY : PistonType.DEFAULT));
+                slide.put(arm, after.get(arm));
             }
         }
+        this.slides.add(new Sliding.Slide(this.structure.getId(), pos, out ? Blocks.AIR.defaultBlockState() : base, to, slide));
         // First everything is in its place, then the neighbours hear of it.
         after.forEach((p, state) -> {
             this.changes.put(p, state);
@@ -364,20 +397,24 @@ public final class Within {
                 && (state.getPistonPushReaction() == PushReaction.PUSH_PULL || state.getBlock() instanceof PistonBaseBlock);
     }
 
-    /** Whether nothing outside the structure stops the piston. People are pushed away, see Standing. */
+    /** Whether nothing outside the structure stops the piston, after it has pushed away what it can. People are pushed away, see Standing. */
     private boolean free(final PistonStructureResolver found, final Direction to, final BlockPos arm, final boolean out) {
         final List<BlockPos> pushed = found.getToPush();
-        if (out && this.state(arm).isAir() && !this.outside(() -> this.room(arm, Blocks.STONE.defaultBlockState(), false))) {
+        if (this.structure.states.length + this.changes.size() >= Config.MAX_BLOCKS.get()) {
             return false;
+        }
+        final List<Vec3> front = new ArrayList<>();
+        if (out && this.state(arm).isAir()) {
+            front.addAll(points(this.structure, arm, Standing.boxes(Blocks.STONE.defaultBlockState())));
         }
         for (final BlockPos pos : pushed) {
             final BlockPos next = pos.relative(to);
-            final BlockState state = this.state(pos);
-            if (!pushed.contains(next) && this.state(next).isAir() && !this.outside(() -> this.room(next, state, false))) {
-                return false;
+            if (!pushed.contains(next) && this.state(next).isAir()) {
+                front.addAll(points(this.structure, next, Standing.boxes(this.state(pos))));
             }
         }
-        return true;
+        final Pushing pushing = new Pushing(this.structure, this.structure.turn(new Vec3(to.getStepX(), to.getStepY(), to.getStepZ())), front, List.copyOf(pushed));
+        return this.outside(pushing::makeRoom);
     }
 
     /** The items that lie in a box of the structure. Nothing falls into a hopper that lies on its side. */
@@ -424,7 +461,18 @@ public final class Within {
         }
         final BlockPos at = this.toWorld(pos);
         final Direction real = this.structure.toWorld(way);
-        return this.outside(() -> Linking.withoutStructures(() -> direct ? this.level.getDirectSignal(at, real) : this.level.getSignal(at, real)));
+        final BlockPos asks = pos.relative(way.getOpposite());
+        int wired = 0;
+        if (!direct && this.state(asks).is(Blocks.REDSTONE_WIRE)) {
+            final BlockPos wire = Linking.wire(this.level, this.structure, asks, way, at);
+            if (wire != null) {
+                wired = Math.max(0, real(this.level, wire).getValue(BlockStateProperties.POWER) - 1);
+                if (wire.equals(at)) {
+                    return wired;
+                }
+            }
+        }
+        return Math.max(wired, this.outside(() -> Linking.withoutStructures(() -> direct ? this.level.getDirectSignal(at, real) : this.level.getSignal(at, real))));
     }
 
     public Vec3 toWorld(final Vec3 local) {
@@ -436,8 +484,11 @@ public final class Within {
     }
 
     public Vec3 turn(final Vec3 way) {
-        final Vec3 zero = new Vec3(this.structure.center.x, this.structure.center.y, this.structure.center.z);
-        return this.structure.toWorld(zero.add(way)).subtract(this.structure.position());
+        return this.structure.turn(way);
+    }
+
+    FallingStructure structure() {
+        return this.structure;
     }
 
     /** Whether a new block did not get its place. */
@@ -482,6 +533,7 @@ public final class Within {
                 rebuild |= entity instanceof SlantedBlockEntity;
             }
         }
+        s.flows |= !this.changes.isEmpty();
         if (s.link != null && !this.changes.isEmpty()) {
             s.link.touched = true;
         }
@@ -499,6 +551,7 @@ public final class Within {
                 Structures.send(s, new Hitting.Changed(s.getId(), Map.copyOf(this.changes)));
             }
         }
+        this.slides.forEach(slide -> Structures.send(s, slide));
         this.made.forEach(this.level::addFreshEntity);
     }
 
@@ -508,9 +561,9 @@ public final class Within {
     }
 
     /** Whether nothing in the world is in the way of a new block, neither terrain nor other structures nor somebody standing there. */
-    private boolean room(final BlockPos pos, final BlockState state, final boolean people) {
+    private boolean room(final BlockPos pos, final BlockState state) {
         final int most = Config.MAX_BLOCKS.get();
-        if (state.getBlock() instanceof LiquidBlock || this.structure.states.length + this.changes.size() >= most) {
+        if (this.structure.states.length + this.changes.size() >= most) {
             return false;
         }
         final Vec3 middle = this.structure.toWorld(Vec3.atCenterOf(pos));
@@ -523,15 +576,9 @@ public final class Within {
             return !Materials.isFull(there) && !(state.getBlock() instanceof BaseFireBlock && !there.getFluidState().isEmpty());
         }
         for (final AABB box : boxes) {
-            for (int i = 0; i < 27; i++) {
-                final Vec3 local = new Vec3(between(box.minX, box.maxX, i % 3), between(box.minY, box.maxY, i / 3 % 3), between(box.minZ, box.maxZ, i / 9));
-                if (this.taken(this.structure.toWorld(local.add(pos.getX(), pos.getY(), pos.getZ())))) {
-                    return false;
-                }
+            if (points(this.structure, pos, List.of(box)).stream().anyMatch(at -> Pushing.taken(this.level, this.structure, at))) {
+                return false;
             }
-        }
-        if (!people) {
-            return true;
         }
         for (final Entity entity : this.level.getEntities((Entity) null, AABB.ofSize(middle, 2, 2, 2), e -> e.blocksBuilding && !e.isSpectator())) {
             final AABB body = entity.getBoundingBox();
@@ -550,31 +597,20 @@ public final class Within {
         return true;
     }
 
+    /** Points inside of a block of the structure that stand for all of it, in the world. */
+    static List<Vec3> points(final FallingStructure structure, final BlockPos pos, final List<AABB> boxes) {
+        final List<Vec3> all = new ArrayList<>(27 * boxes.size());
+        for (final AABB box : boxes) {
+            for (int i = 0; i < 27; i++) {
+                all.add(structure.toWorld(new Vec3(pos.getX() + between(box.minX, box.maxX, i % 3), pos.getY() + between(box.minY, box.maxY, i / 3 % 3), pos.getZ() + between(box.minZ, box.maxZ, i / 9))));
+            }
+        }
+        return all;
+    }
+
     private static double between(final double from, final double to, final int which) {
         final double half = Math.max(0, (to - from) / 2 - SLACK);
         return (from + to) / 2 + (which - 1) * half;
-    }
-
-    private boolean taken(final Vec3 at) {
-        final BlockPos pos = BlockPos.containing(at);
-        if (inBox(this.level.getBlockState(pos), at, pos)) {
-            return true;
-        }
-        for (final FallingStructure other : Structures.in(this.level)) {
-            if (other != this.structure && other.position().distanceTo(at) < other.reach()) {
-                final Vec3 local = other.toLocal(at);
-                final BlockPos block = BlockPos.containing(local);
-                final int cell = other.cell(block.getX(), block.getY(), block.getZ());
-                if (cell >= 0 && inBox(other.states[cell], local, block)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private static boolean inBox(final BlockState state, final Vec3 at, final BlockPos pos) {
-        return Standing.boxes(state).stream().anyMatch(box -> box.contains(at.x - pos.getX(), at.y - pos.getY(), at.z - pos.getZ()));
     }
 
     // ---- What uses it
@@ -615,12 +651,17 @@ public final class Within {
         }
     }
 
-    /** Whoever stands in the flames of a structure burns. */
+    /** Whoever stands in the flames of a structure burns, and water puts that out. */
     private static void burn(final FallingStructure structure, final ServerLevel level) {
         for (final Entity entity : level.getEntities(structure, structure.getBoundingBox(), e -> e.isAlive() && !e.isSpectator() && !(e instanceof FallingStructure))) {
             for (double y = 0.1; y < entity.getBbHeight(); y += 0.5) {
                 final BlockPos at = BlockPos.containing(structure.toLocal(entity.position().add(0, y, 0)));
                 final int cell = structure.cell(at.getX(), at.getY(), at.getZ());
+                if (cell >= 0 && Flowing.wet(structure.states[cell])) {
+                    entity.clearFire();
+                    entity.resetFallDistance();
+                    break;
+                }
                 if (cell >= 0 && structure.states[cell].getBlock() instanceof BaseFireBlock) {
                     //#if >=1.21.5
                     BaseFireBlock.fireIgnite(entity);
@@ -643,8 +684,12 @@ public final class Within {
         if (structure.isRemoved()) {
             return;
         }
-        if (structure.burning) {
+        if (structure.burning || structure.wet) {
             burn(structure, (ServerLevel) structure.level());
+        }
+        Flowing.tick(structure);
+        if (structure.isRemoved()) {
+            return;
         }
         Linking.tick(structure);
         if (!structure.isRemoved()) {

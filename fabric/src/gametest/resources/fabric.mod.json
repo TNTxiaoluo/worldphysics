@@ -9,6 +9,7 @@
     "fabric-gametest": [
       "dev.worldphysics.BreakTests",
       "dev.worldphysics.ChoppingTests",
+      "dev.worldphysics.CrossingTests",
       "dev.worldphysics.FallTests",
       "dev.worldphysics.LoadTests",
       "dev.worldphysics.PhysicsTests",
@@ -28,7 +29,9 @@
       "dev.worldphysics.ClientPictures$Working",
       "dev.worldphysics.ClientPictures$Burning",
       "dev.worldphysics.ClientPictures$Glass",
-      "dev.worldphysics.ClientPictures$Lava"
+      "dev.worldphysics.ClientPictures$Lava",
+      "dev.worldphysics.ClientPictures$Crossing",
+      "dev.worldphysics.ClientPictures$Town"
     ]
   },
   "mixins": ["worldphysics.gametest.mixins.json"],

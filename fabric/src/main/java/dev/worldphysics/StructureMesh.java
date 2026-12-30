@@ -1,7 +1,13 @@
 package dev.worldphysics;
 
+import com.google.common.primitives.Bytes;
+import com.google.common.primitives.Floats;
+import com.google.common.primitives.Ints;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import it.unimi.dsi.fastutil.bytes.ByteArrayList;
+import it.unimi.dsi.fastutil.floats.FloatArrayList;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
 //#if >=26.1
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableMesh;
@@ -9,10 +15,14 @@ import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadView;
 import net.fabricmc.fabric.api.client.renderer.v1.render.AltModelBlockRenderer;
 //#endif
 import net.minecraft.client.Minecraft;
+//#if >=26.4
+import net.minecraft.client.model.geom.builders.UVPair;
+//#endif
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
 //#if >=26.1
 import net.minecraft.client.renderer.block.BlockStateModelSet;
+import net.minecraft.client.renderer.block.FluidRenderer;
 //#endif
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -32,7 +42,6 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
-import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionfc;
@@ -109,88 +118,140 @@ final class StructureMesh {
      * @param blocks the number of the block each surface belongs to, and its fixed direction for shading or -1
      */
     private record Layer(float[] corners, int[] colors, int[] blocks, byte[] shades) {
+        Layer and(final Layer more) {
+            return new Layer(Floats.concat(this.corners, more.corners), Ints.concat(this.colors, more.colors), Ints.concat(this.blocks, more.blocks), Bytes.concat(this.shades, more.shades));
+        }
     }
 
-    //#if <26.1
-    //$$ /** Writes down what would be drawn. */
-    //$$ private static final class Recorder implements VertexConsumer {
-    //$$     private final it.unimi.dsi.fastutil.floats.FloatArrayList corners = new it.unimi.dsi.fastutil.floats.FloatArrayList();
-    //$$     private final it.unimi.dsi.fastutil.ints.IntArrayList colors = new it.unimi.dsi.fastutil.ints.IntArrayList();
-    //$$     private final it.unimi.dsi.fastutil.ints.IntArrayList blocks = new it.unimi.dsi.fastutil.ints.IntArrayList();
-    //$$     private final it.unimi.dsi.fastutil.bytes.ByteArrayList shades = new it.unimi.dsi.fastutil.bytes.ByteArrayList();
-    //$$     private int block;
-    //$$
-    //$$     Recorder of(final int block) {
-    //$$         this.block = block;
-    //$$         return this;
-    //$$     }
-    //$$
-    //$$     private Recorder set(final int offset, final float value) {
-    //$$         this.corners.set(this.corners.size() - STRIDE + offset, value);
-    //$$         return this;
-    //$$     }
-    //$$
-    //$$     @Override
-    //$$     public VertexConsumer addVertex(final float x, final float y, final float z) {
-    //$$         if (this.colors.size() % 4 == 0) {
-    //$$             this.blocks.add(this.block);
-    //$$             this.shades.add((byte) (View.unshaded ? Direction.UP.ordinal() : -1));
-    //$$             View.unshaded = false;
-    //$$         }
-    //$$         for (final float value : new float[]{x, y, z, 0, 0, 0, 1, 0}) {
-    //$$             this.corners.add(value);
-    //$$         }
-    //$$         this.colors.add(-1);
-    //$$         return this;
-    //$$     }
-    //$$
-    //$$     @Override
-    //$$     public VertexConsumer setColor(final int red, final int green, final int blue, final int alpha) {
-    //$$         this.colors.set(this.colors.size() - 1, ARGB.color(alpha, red, green, blue));
-    //$$         return this;
-    //$$     }
-    //$$
-    //$$     @Override
-    //$$     public VertexConsumer setColor(final int color) {
-    //$$         this.colors.set(this.colors.size() - 1, color);
-    //$$         return this;
-    //$$     }
-    //$$
-    //$$     @Override
-    //$$     public VertexConsumer setUv(final float u, final float v) {
-    //$$         return this.set(3, u).set(4, v);
-    //$$     }
-    //$$
-    //$$     @Override
-    //$$     public VertexConsumer setUv1(final int u, final int v) {
-    //$$         return this;
-    //$$     }
-    //$$
-    //$$     @Override
-    //$$     public VertexConsumer setUv2(final int u, final int v) {
-    //$$         return this;
-    //$$     }
-    //$$
-    //$$     @Override
-    //$$     public VertexConsumer setNormal(final float x, final float y, final float z) {
-    //$$         return this.set(5, x).set(6, y).set(7, z);
-    //$$     }
-    //$$
-        //#if >=1.21.11
-        //$$ @Override
-        //$$ public VertexConsumer setLineWidth(final float width) {
-        //$$     return this;
-        //$$ }
-        //$$
+    /** Writes down what would be drawn. */
+    private static final class Recorder implements VertexConsumer {
+        private final FloatArrayList corners = new FloatArrayList();
+        private final IntArrayList colors = new IntArrayList(), blocks = new IntArrayList();
+        private final ByteArrayList shades = new ByteArrayList();
+        private int block;
+        private float dx, dy, dz;
+
+        Recorder of(final int block) {
+            this.block = block;
+            return this;
+        }
+
+        /** Everything that follows is moved by this. */
+        void move(final float x, final float y, final float z) {
+            this.dx = x;
+            this.dy = y;
+            this.dz = z;
+        }
+
+        private Recorder set(final int offset, final float value) {
+            this.corners.set(this.corners.size() - STRIDE + offset, value);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer addVertex(final float x, final float y, final float z) {
+            if (this.colors.size() % 4 == 0) {
+                this.blocks.add(this.block);
+                //#if >=26.1
+                this.shades.add((byte) -1);
+                //#else
+                //$$ this.shades.add((byte) (View.unshaded ? Direction.UP.ordinal() : -1));
+                //$$ View.unshaded = false;
+                //#endif
+            }
+            for (final float value : new float[]{x + this.dx, y + this.dy, z + this.dz, 0, 0, 0, 1, 0}) {
+                this.corners.add(value);
+            }
+            this.colors.add(-1);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setColor(final int red, final int green, final int blue, final int alpha) {
+            this.colors.set(this.colors.size() - 1, ARGB.color(alpha, red, green, blue));
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setColor(final int color) {
+            this.colors.set(this.colors.size() - 1, color);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv(final float u, final float v) {
+            return this.set(3, u).set(4, v);
+        }
+
+        @Override
+        public VertexConsumer setUv1(final int u, final int v) {
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv2(final int u, final int v) {
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setNormal(final float x, final float y, final float z) {
+            return this.set(5, x).set(6, y).set(7, z);
+        }
+
+        //#if >=26.3
+        @Override
+        public VertexConsumer setUv3(final float u, final float v) {
+            return this;
+        }
+
         //#endif
-        //$$ Layer layer() {
-        //$$     return new Layer(this.corners.toFloatArray(), this.colors.toIntArray(), this.blocks.toIntArray(), this.shades.toByteArray());
-        //$$ }
-    //$$ }
-        //$$
-    //#endif
-    /** The structure as a little world of its own. */
-    record View(FallingStructure structure) implements BlockAndTintGetter {
+        //#if >=1.21.11
+        @Override
+        public VertexConsumer setLineWidth(final float width) {
+            return this;
+        }
+
+        //#endif
+        /** The game says of all water that it points upwards. */
+        Recorder turned() {
+            final Vector3f a = new Vector3f(), b = new Vector3f();
+            for (int quad = 0; quad < this.blocks.size(); quad++) {
+                final int o = quad * 4 * STRIDE;
+                final float x = this.corners.getFloat(o), y = this.corners.getFloat(o + 1), z = this.corners.getFloat(o + 2);
+                a.set(this.corners.getFloat(o + STRIDE) - x, this.corners.getFloat(o + STRIDE + 1) - y, this.corners.getFloat(o + STRIDE + 2) - z);
+                b.set(this.corners.getFloat(o + 2 * STRIDE) - x, this.corners.getFloat(o + 2 * STRIDE + 1) - y, this.corners.getFloat(o + 2 * STRIDE + 2) - z);
+                a.cross(b);
+                if (a.lengthSquared() < 1.0E-6F) {
+                    continue;
+                }
+                a.normalize();
+                if (a.y < 0 && y - Math.floor(y) > 0.01) {
+                    a.negate(); // the surface seen from below
+                }
+                for (int i = 0; i < 4; i++) {
+                    this.corners.set(o + i * STRIDE + 5, a.x);
+                    this.corners.set(o + i * STRIDE + 6, a.y);
+                    this.corners.set(o + i * STRIDE + 7, a.z);
+                }
+            }
+            return this;
+        }
+
+        Layer layer() {
+            return new Layer(this.corners.toFloatArray(), this.colors.toIntArray(), this.blocks.toIntArray(), this.shades.toByteArray());
+        }
+    }
+    /**
+     * The structure as a little world of its own.
+     *
+     * @param instead what is somewhere else at the moment, see Sliding
+     * @param only    whether there is nothing but that
+     */
+    record View(FallingStructure structure, Map<BlockPos, BlockState> instead, boolean only) implements BlockAndTintGetter {
+        View(final FallingStructure structure) {
+            this(structure, Map.of(), false);
+        }
+
         //#if <26.1
         //$$ /** Whether the surface that is being worked out right now looks the same from all sides, like a torch. */
         //$$ private static boolean unshaded;
@@ -241,13 +302,17 @@ final class StructureMesh {
 
         @Override
         public BlockState getBlockState(final BlockPos pos) {
+            final BlockState other = this.instead.isEmpty() ? null : this.instead.get(pos);
+            if (other != null || this.only) {
+                return other != null ? other : Blocks.AIR.defaultBlockState();
+            }
             final int cell = this.structure.cell(pos.getX(), pos.getY(), pos.getZ());
             return cell < 0 ? Blocks.AIR.defaultBlockState() : this.structure.states[cell];
         }
 
         @Override
         public FluidState getFluidState(final BlockPos pos) {
-            return Fluids.EMPTY.defaultFluidState();
+            return this.getBlockState(pos).getFluidState();
         }
 
         @Override
@@ -276,14 +341,66 @@ final class StructureMesh {
         if (!(structure.drawn instanceof final StructureMesh known) || !known.settings.equals(settings)) {
             final StructureMesh made = new StructureMesh(settings);
             //#if >=26.1
-            made.build(structure);
+            made.build(structure, new View(structure, Sliding.rest(structure), false));
             //#else
-            //$$ made.build(structure, -1);
+            //$$ made.build(structure, new View(structure, Sliding.rest(structure), false), -1);
             //#endif
             structure.drawn = made;
             return made;
         }
         return known;
+    }
+
+    /** Only what this piston moves. */
+    static StructureMesh of(final FallingStructure structure, final Sliding slide, final float left) {
+        final boolean brief = slide.brief;
+        final Map<BlockPos, BlockState> looks = slide.looks(left);
+        if (!(slide.drawn instanceof final StructureMesh known) || brief != slide.brief) {
+            final StructureMesh made = new StructureMesh(Settings.now());
+            //#if >=26.1
+            made.build(structure, new View(structure, looks, true));
+            //#else
+            //$$ made.build(structure, new View(structure, looks, true), -1);
+            //#endif
+            slide.drawn = made;
+            return made;
+        }
+        return known;
+    }
+
+    /** Water, drawn by the game for the ground and moved to its place. */
+    private void water(final FallingStructure structure, final View view) {
+        final BlockPos origin = origin(structure);
+        final Recorder out = new Recorder();
+        //#if >=26.1
+        final FluidRenderer renderer = new FluidRenderer(Minecraft.getInstance().getModelManager().getFluidStateModelSet());
+        //#endif
+        for (int i = 0; i < structure.states.length; i++) {
+            final BlockPos pos = structure.block(i);
+            final BlockState state = view.getBlockState(pos);
+            if (!Flowing.wet(state)) {
+                continue;
+            }
+            out.of(i).move((pos.getX() & ~15) - origin.getX(), (pos.getY() & ~15) - origin.getY(), (pos.getZ() & ~15) - origin.getZ());
+            //#if >=26.4
+            renderer.tesselate(view, pos, (layer, x, y, z, quad, color, brightness, light) -> {
+                for (int k = 0; k < 4; k++) {
+                    out.addVertex(x + quad.position(k).x(), y + quad.position(k).y(), z + quad.position(k).z()).setColor(ARGB.opaque(color)).setUv(UVPair.unpackU(quad.packedUV(k)), UVPair.unpackV(quad.packedUV(k)));
+                }
+            }, state, state.getFluidState());
+            //#elseif >=26.1
+            //$$ renderer.tesselate(view, pos, layer -> out, state, state.getFluidState());
+            //#else
+            //$$ Minecraft.getInstance().getBlockRenderer().renderLiquid(pos, view, out, state, state.getFluidState());
+            //#endif
+        }
+        if (!out.blocks.isEmpty()) {
+            //#if >=1.21.6
+            this.layers.merge(ChunkSectionLayer.TRANSLUCENT, out.turned().layer(), Layer::and);
+            //#else
+            //$$ this.layers.merge(ChunkSectionLayer.translucent(), out.turned().layer(), Layer::and);
+            //#endif
+        }
     }
 
     /** The mesh is relative to the first block, since the numbers would lose their precision far out in the world. */
@@ -292,17 +409,16 @@ final class StructureMesh {
     }
 
     //#if >=26.1
-    private void build(final FallingStructure structure) {
+    private void build(final FallingStructure structure, final View view) {
         final Renderer renderer = Renderer.get();
         final AltModelBlockRenderer blocks = renderer.altModelBlockRenderer(this.settings.occlusion, true, Minecraft.getInstance().getBlockColors());
         final MutableMesh mesh = renderer.mutableMesh();
-        final View view = new View(structure);
         final BlockPos origin = origin(structure);
         final int[] ends = new int[structure.states.length];
         for (int i = 0; i < ends.length; i++) {
-            final BlockState state = structure.states[i];
+            final BlockPos pos = structure.block(i);
+            final BlockState state = view.getBlockState(pos);
             if (state.getRenderShape() == RenderShape.MODEL) {
-                final BlockPos pos = new BlockPos(structure.cells[3 * i], structure.cells[3 * i + 1], structure.cells[3 * i + 2]);
                 blocks.tesselateBlock(mesh.emitter(), pos.getX() - origin.getX(), pos.getY() - origin.getY(), pos.getZ() - origin.getZ(),
                         view, pos, state, this.settings.models.get(state), state.getSeed(pos));
             }
@@ -326,6 +442,7 @@ final class StructureMesh {
             at[0]++;
             put(this.layers.get(quad.chunkLayer()), next[quad.chunkLayer().ordinal()]++, quad, at[1]);
         });
+        this.water(structure, view);
     }
 
     private static void put(final Layer layer, final int index, final QuadView quad, final int block) {
@@ -351,19 +468,18 @@ final class StructureMesh {
     }
     //#else
     //$$ /** @param only the only block to draw, with all its sides, or -1 for all of them */
-    //$$ private void build(final FallingStructure structure, final int only) {
+    //$$ private void build(final FallingStructure structure, final View view, final int only) {
     //$$     final var blocks = Minecraft.getInstance().getBlockRenderer();
     //$$     final Map<ChunkSectionLayer, Recorder> recorders = new LinkedHashMap<>();
-    //$$     final View view = new View(structure);
     //$$     final BlockPos origin = origin(structure);
     //$$     final PoseStack pose = new PoseStack();
     //$$     for (int i = 0; i < structure.states.length; i++) {
-    //$$         final BlockState state = structure.states[i];
+    //$$         final BlockPos pos = structure.block(i);
+    //$$         final BlockState state = view.getBlockState(pos);
     //$$         if (state.getRenderShape() != RenderShape.MODEL || (only >= 0 && only != i)) {
     //$$             continue;
     //$$         }
     //$$         final int block = i;
-    //$$         final BlockPos pos = new BlockPos(structure.cells[3 * i], structure.cells[3 * i + 1], structure.cells[3 * i + 2]);
     //$$         pose.pushPose();
     //$$         pose.translate(pos.getX() - origin.getX(), pos.getY() - origin.getY(), pos.getZ() - origin.getZ());
     //$$         View.unshaded = false;
@@ -378,6 +494,9 @@ final class StructureMesh {
             //$$ pose.popPose();
         //$$ }
         //$$ recorders.forEach((layer, recorder) -> this.layers.put(layer, recorder.layer()));
+        //$$ if (only < 0) {
+        //$$     this.water(structure, view);
+        //$$ }
     //$$ }
     //#endif
 
@@ -439,7 +558,7 @@ final class StructureMesh {
     //$$ /** One block on its own, for the cracks. */
     //$$ static StructureMesh single(final FallingStructure structure, final int cell) {
     //$$     final StructureMesh made = new StructureMesh(Settings.now());
-    //$$     made.build(structure, cell);
+    //$$     made.build(structure, new View(structure), cell);
     //$$     return made;
     //$$ }
     //#endif

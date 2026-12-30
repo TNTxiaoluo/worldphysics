@@ -8,7 +8,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
-import net.minecraft.world.level.material.Fluids;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -33,7 +32,8 @@ abstract class LevelMixin {
 
     @ModifyReturnValue(method = "getFluidState", at = @At("RETURN"))
     private FluidState worldphysics$fluid(final FluidState state, final BlockPos pos) {
-        return Within.of((Level) (Object) this) == null ? state : Fluids.EMPTY.defaultFluidState();
+        final Within within = Within.of((Level) (Object) this);
+        return within == null ? state : within.state(pos).getFluidState();
     }
 
     @ModifyReturnValue(method = "getBlockEntity", at = @At("RETURN"))

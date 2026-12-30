@@ -1,5 +1,7 @@
 package dev.worldphysics;
 
+import dev.worldphysics.engine.Space;
+import java.util.ArrayList;
 import dev.worldphysics.engine.Body;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
@@ -33,6 +35,10 @@ public final class CollapseManager {
     private long nextLimitWarning;
     private final Map<ServerLevel, LongLinkedOpenHashSet> pending = new IdentityHashMap<>();
     private final Map<ServerLevel, LongLinkedOpenHashSet> loads = new IdentityHashMap<>();
+    /** What was hit lately. */
+    private final Map<ServerLevel, List<Hit>> hits = new IdentityHashMap<>();
+    /** Where the load has been looked at, but not yet what everything stands on. */
+    private final Map<ServerLevel, LongLinkedOpenHashSet> necks = new IdentityHashMap<>();
     private final Map<ServerLevel, Long2ObjectOpenHashMap<Vector3d>> pushes = new IdentityHashMap<>();
 
     /** Some block changed and tells its neighbors. */
@@ -75,6 +81,8 @@ public final class CollapseManager {
         this.pending.remove(level);
         this.pushes.remove(level);
         this.loads.remove(level);
+        this.necks.remove(level);
+        this.hits.remove(level);
         this.fluidMade.clear();
         this.fluidMadeLevel = null;
     }
@@ -84,6 +92,7 @@ public final class CollapseManager {
             this.fluidMade.clear();
         }
         final LongLinkedOpenHashSet changes = this.pending.get(level);
+        this.judge(level);
         this.checkLoads(level);
         if (changes == null || changes.isEmpty()) {
             return;
@@ -111,23 +120,124 @@ public final class CollapseManager {
         }
     }
 
+    /** What a building had to take at one place within a few ticks. */
+    private static final class Hit {
+        final Vector3d impulse = new Vector3d();
+        /** The strongest push the building has stood here so far, and how often that was looked at. */
+        double judged;
+        int looks;
+        double most;
+        BlockPos at = BlockPos.ZERO;
+        long since;
+    }
+
+    /** Ticks until a blow is judged, impulse that no building cares about, how many pieces of a wall may fly about, and how far away two blows count as one. */
+    private static final int LARGE = 40;
+    private static final int BLOW_TICKS = 6, HARMLESS = 300, FLYING = 40, SPREAD = 14, KNOWN = 60;
+
+    /** Something heavy ran into the world. */
+    void struck(final ServerLevel level, final List<Space.Blow> blows) {
+        final List<Hit> all = this.hits.computeIfAbsent(level, l -> new ArrayList<>());
+        final LongLinkedOpenHashSet out = new LongLinkedOpenHashSet();
+        final Vector3d speed = new Vector3d();
+        for (final Space.Blow blow : blows) {
+            final BlockPos where = new BlockPos(blow.x(), blow.y(), blow.z());
+            Hit hit = null;
+            for (final Hit other : all) {
+                hit = hit == null && other.at.distSqr(where) < SPREAD * SPREAD ? other : hit;
+            }
+            if (hit == null) {
+                hit = new Hit();
+                hit.since = level.getGameTime();
+                hit.at = where;
+                all.add(hit);
+            }
+            hit.impulse.add(blow.impulse());
+            if (blow.impulse().length() > hit.most) {
+                hit.most = blow.impulse().length();
+                hit.at = where;
+            }
+            if (blow.broken()) {
+                out.add(BlockPos.asLong(blow.x(), blow.y(), blow.z()));
+                speed.add(blow.body().velocity);
+            }
+        }
+        if (out.isEmpty()) {
+            return;
+        }
+        speed.div(Math.max(1, blows.stream().filter(Space.Blow::broken).count())).mul(0.5);
+        final SupportFinder finder = new SupportFinder(level, Config.MAX_BLOCKS.get());
+        while (!out.isEmpty()) {
+            final List<BlockPos> part = new ArrayList<>();
+            part.add(BlockPos.of(out.removeFirstLong()));
+            for (int i = 0; i < part.size(); i++) {
+                for (final Direction direction : Direction.values()) {
+                    final BlockPos next = part.get(i).relative(direction);
+                    if (out.remove(next.asLong())) {
+                        part.add(next);
+                    }
+                }
+            }
+            part.removeIf(pos -> level.getBlockState(pos).isAir() || finder.isAnchor(level.getBlockState(pos), pos));
+            if (part.size() >= 2 && Structures.room(level) > FLYING) {
+                final FallingStructure piece = this.collapse(level, part, part.get(0), part.get(0), null);
+                if (piece != null) {
+                    piece.body.velocity.add(speed);
+                }
+            } else {
+                part.forEach(pos -> level.destroyBlock(pos, true));
+            }
+        }
+    }
+
+    /** Whether the buildings that were hit still stand. One per tick, that takes a while. */
+    private void judge(final ServerLevel level) {
+        final List<Hit> all = this.hits.get(level);
+        if (all == null || all.isEmpty()) {
+            return;
+        }
+        final long now = level.getGameTime();
+        all.removeIf(hit -> now < hit.since || now - hit.since >= (hit.judged > 0 ? KNOWN : hit.impulse.length() < HARMLESS ? BLOW_TICKS : Integer.MAX_VALUE));
+        for (final Hit hit : all) {
+            if (now - hit.since >= BLOW_TICKS * (1L + hit.looks) && hit.impulse.length() > 1.5 * hit.judged) {
+                hit.judged = hit.impulse.length();
+                hit.looks++;
+                final Vector3d pushed = new Vector3d(hit.impulse);
+                hit.impulse.zero();
+                new Necks(level, (blocks, start, cause, lean) -> this.collapse(level, blocks, start, cause, lean)).struck(hit.at, pushed);
+                return;
+            }
+        }
+    }
+
     /** Looks for overloaded blocks, one tick after the change and only as long as the game keeps running smoothly. */
     private void checkLoads(final ServerLevel level) {
         final LongLinkedOpenHashSet changes = this.loads.get(level);
-        if (changes == null || changes.isEmpty()) {
+        if (changes == null || changes.isEmpty() && this.necks.getOrDefault(level, changes).isEmpty()) {
             return;
         }
         if (!Config.ENABLED.get() || !Config.LOAD_LIMITS.get()) {
             changes.clear();
+            this.necks.remove(level);
             return;
         }
-        final Stress stress = new Stress(level, (blocks, start, cause, lean) -> this.collapse(level, blocks, start, cause, lean));
+        final Stress.Collapse fall = (blocks, start, cause, lean) -> this.collapse(level, blocks, start, cause, lean);
+        final Stress stress = new Stress(level, fall);
+        final LongLinkedOpenHashSet later = this.necks.computeIfAbsent(level, l -> new LongLinkedOpenHashSet());
         final long end = System.nanoTime() + LOAD_TIME;
         while (!changes.isEmpty() && System.nanoTime() < end) {
-            stress.check(BlockPos.of(changes.removeFirstLong()));
+            final long changed = changes.removeFirstLong();
+            stress.check(BlockPos.of(changed));
+            if (later.size() < MAX_PENDING) {
+                later.add(changed);
+            }
+        }
+        // What sticks out too far breaks off first, then comes what the rest stands on.
+        final Necks necks = new Necks(level, fall);
+        while (changes.isEmpty() && !later.isEmpty() && System.nanoTime() < end && !necks.check(BlockPos.of(later.removeFirstLong()))) {
+            // all that is left waits for the next tick once something fell
         }
     }
-
     /** Deletes all structures. */
     static int clear(final ServerLevel level) {
         final List<FallingStructure> all = List.copyOf(Structures.in(level));
@@ -236,22 +346,25 @@ public final class CollapseManager {
     }
 
     /** @param lean where the structure tips over by its own weight, if it does */
-    private void collapse(final ServerLevel level, final List<BlockPos> blocks, final BlockPos start, final BlockPos cause, final @Nullable Vector3d lean) {
-        if (Structures.room(level) <= 0) {
+    private @Nullable FallingStructure collapse(final ServerLevel level, final List<BlockPos> blocks, final BlockPos start, final BlockPos cause, final @Nullable Vector3d lean) {
+        // Splinters shall not keep a whole building in the air.
+        if (Structures.room(level) <= (blocks.size() >= LARGE ? -Config.MAX_STRUCTURES.get() / 2 : 0)) {
             // Never fail silently: the player has to know why the blocks stay in the air.
             if (level.getGameTime() >= this.nextLimitWarning || level.getGameTime() < this.nextLimitWarning - WARNING_INTERVAL) {
                 this.nextLimitWarning = level.getGameTime() + WARNING_INTERVAL;
                 level.players().forEach(p -> p.sendOverlayMessage(Component.translatable("worldphysics.limit", Config.MAX_STRUCTURES.get())));
             }
-            return;
+            return null;
         }
 
+        final FallingStructure structure;
         WorldPhysics.LOGGER.debug("{} blocks fall, starting with {} at {}, after a change at {} (now {})", blocks.size(), level.getBlockState(start), start, cause, level.getBlockState(cause));
         try {
-            this.pushOver(level, Structures.start(level, blocks).body, blocks, cause, lean);
+            structure = Structures.start(level, blocks);
+            this.pushOver(level, structure.body, blocks, cause, lean);
         } catch (final RuntimeException e) {
             WorldPhysics.LOGGER.error("Could not turn {} blocks at {} into a physics structure", blocks.size(), start, e);
-            return;
+            return null;
         }
 
         // The old blocks are removed silently. Tell the surroundings, so water flows in and leftover leaves decay.
@@ -265,5 +378,6 @@ public final class CollapseManager {
                 }
             }
         }
+        return structure;
     }
 }

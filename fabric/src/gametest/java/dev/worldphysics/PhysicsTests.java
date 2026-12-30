@@ -303,7 +303,9 @@ public final class PhysicsTests {
     @GameTest(structure = "worldphysics:empty", maxTicks = 100, environment = "worldphysics:large", skyAccess = true)
     public void largeStructure(final GameTestHelper h) {
         floor(h);
-        h.setBlock(6, 1, 6, Blocks.STONE);
+        for (final BlockPos p : BlockPos.betweenClosed(1, 1, 1, 11, 1, 11)) {
+            h.setBlock(p, Blocks.STONE);
+        }
         for (final BlockPos p : BlockPos.betweenClosed(1, 2, 1, 11, 23, 11)) {
             h.setBlock(p, Blocks.STONE_BRICKS);
         }
@@ -311,7 +313,9 @@ public final class PhysicsTests {
         h.runAtTickTime(5, () -> {
             expect(h, 0);
             start[0] = System.nanoTime();
-            h.setBlock(6, 1, 6, Blocks.AIR);
+            for (final BlockPos p : BlockPos.betweenClosed(1, 1, 1, 11, 1, 11)) {
+                h.setBlock(p, Blocks.AIR);
+            }
         });
         h.runAtTickTime(8, () -> {
             expect(h, 1);

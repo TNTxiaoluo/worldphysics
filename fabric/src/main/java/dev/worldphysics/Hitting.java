@@ -111,6 +111,8 @@ final class Hitting {
         //$$ PayloadTypeRegistry.clientboundPlay().register(Blocks.TYPE, Blocks.CODEC); // up to one megabyte, which is enough for about 100000 blocks
         //#endif
         PayloadTypeRegistry.clientboundPlay().register(Changed.TYPE, Changed.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(Sliding.Slide.TYPE, Sliding.Slide.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(Sliding.Moved.TYPE, Sliding.Moved.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(Hit.TYPE, (hit, context) -> receive(context.player(), hit));
         ServerPlayNetworking.registerGlobalReceiver(Opening.Use.TYPE, (use, context) -> Opening.receive(context.player(), use));
     }
@@ -127,7 +129,7 @@ final class Hitting {
             return;
         }
         final int cell = structure.cell(hit.block.getX(), hit.block.getY(), hit.block.getZ());
-        if (cell < 0) {
+        if (cell < 0 || Flowing.wet(structure.states[cell])) {
             return;
         }
         final Vec3 middle = structure.middle(cell);

@@ -159,6 +159,19 @@ abstract class ClientPictures implements FabricClientGameTest {
     }
 
     /** Cut blocks of all kinds next to each other, and all screens. */
+    /** A copy of a player's city, only where City was made for that version of the game. */
+    public static final class Town implements FabricClientGameTest {
+        @Override
+        public void runTest(final ClientGameTestContext test) {
+            if ("City".equals(System.getProperty("worldphysics.scene", ""))) {
+                try {
+                    ((FabricClientGameTest) Class.forName("dev.worldphysics.City").getDeclaredConstructor().newInstance()).runTest(test);
+                } catch (final ReflectiveOperationException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        }
+    }
     public static final class Looks extends ClientPictures {
         @Override
         void play() {
@@ -461,6 +474,26 @@ abstract class ClientPictures implements FabricClientGameTest {
             final int ticks = this.test.waitFor(mc -> seen(mc.level).contains("open"), 400);
             this.test.runOnClient(mc -> WorldPhysics.LOGGER.info("HOST after {} ticks sees {}", ticks, seen(mc.level)));
             this.picture("d2-together");
+            // A piston and water, which the guest only knows from what the server tells.
+            this.server(level -> {
+                final List<BlockPos> pusher = new ArrayList<>(), cup = new ArrayList<>();
+                box(level, 16, 0, -6, 18, 0, -5, Blocks.OAK_PLANKS, pusher);
+                Working.add(level, pusher, 18, 1, -5, Blocks.STICKY_PISTON.defaultBlockState().setValue(net.minecraft.world.level.block.piston.PistonBaseBlock.FACING, Direction.EAST));
+                Working.add(level, pusher, 19, 1, -5, Blocks.GOLD_BLOCK.defaultBlockState());
+                Working.add(level, pusher, 18, 1, -6, Blocks.LEVER.defaultBlockState().setValue(net.minecraft.world.level.block.LeverBlock.FACE, net.minecraft.world.level.block.state.properties.AttachFace.FLOOR));
+                box(level, 19, 0, -5, 22, 0, -5, Blocks.STONE, null);
+                box(level, 20, 1, -5, 20, 1, -5, Blocks.BRICKS, null);
+                box(level, 16, 0, -13, 18, 1, -11, Blocks.OAK_PLANKS, cup);
+                box(level, 17, 1, -12, 17, 1, -12, Blocks.AIR, null);
+                cup.remove(new BlockPos(17, Y + 1, -12));
+                Structures.start(level, pusher);
+                Within.run(Structures.start(level, cup), within -> {
+                    within.pour(Map.of(new BlockPos(17, Y + 1, -12), Blocks.WATER.defaultBlockState()));
+                    return true;
+                });
+            });
+            this.test.waitTicks(40);
+            this.server(level -> Crossing.toggle(level, new BlockPos(18, Y + 1, -6)));
             this.await(server -> server.getPlayerList().getPlayers().size() == 1, 1200);
             this.server(level -> Felling.log(level, "after the guest left"));
             this.picture("d2-host");
@@ -504,6 +537,7 @@ abstract class ClientPictures implements FabricClientGameTest {
             this.input.releaseKey(options -> options.keyAttack);
             this.picture("e3-guest");
             // The host strikes.
+            Crossing.watch();
             WorldPhysics.LOGGER.info("GUEST waits for the end");
             this.test.waitFor(mc -> mc.gui.screen() instanceof net.minecraft.client.gui.screens.DeathScreen, 400);
             this.test.waitTicks(25);
@@ -522,6 +556,14 @@ abstract class ClientPictures implements FabricClientGameTest {
             this.test.waitTicks(10);
             this.picture("e5-guest");
             this.test.runOnClient(mc -> WorldPhysics.LOGGER.info("GUEST opened the door: {}", seen(mc.level)));
+            this.test.waitFor(mc -> Crossing.slid, 400);
+            this.test.waitTicks(12);
+            this.test.runOnClient(mc -> {
+                WorldPhysics.LOGGER.info("GUEST saw it slide: {}, then {} at 21", seen(mc.level), mc.level.getBlockState(new BlockPos(21, Y + 1, -5)));
+                if (!mc.level.getBlockState(new BlockPos(21, Y + 1, -5)).is(Blocks.BRICKS) || !mc.level.getBlockState(new BlockPos(20, Y + 1, -5)).isAir() || !seen(mc.level).contains("water=1")) {
+                    throw new AssertionError("the guest sees something else than the host");
+                }
+            });
             this.test.waitTicks(20);
             this.test.runOnClient(mc -> {
                 //#if >=1.21.9
@@ -714,6 +756,108 @@ abstract class ClientPictures implements FabricClientGameTest {
         }
     }
 
+    /** Water is poured into a tub and taken out again, and a piston moves a block of the world. */
+    public static final class Crossing extends ClientPictures {
+        private static final BlockPos LEVER = new BlockPos(3, Y + 1, 4);
+
+        @Override
+        void play() {
+            this.server(level -> {
+                box(level, -8, -1, -6, 9, -1, 12, Blocks.SMOOTH_STONE, null);
+                final List<BlockPos> tub = new ArrayList<>(), pusher = new ArrayList<>();
+                box(level, -4, 0, 4, 0, 1, 8, Blocks.OAK_PLANKS, tub);
+                box(level, -3, 1, 4, -1, 1, 4, Blocks.GLASS, tub);
+                box(level, -3, 1, 5, -1, 1, 7, Blocks.AIR, null);
+                tub.removeIf(p -> level.getBlockState(p).isAir());
+                box(level, 1, 0, 4, 3, 0, 6, Blocks.SPRUCE_PLANKS, pusher);
+                Working.add(level, pusher, 3, 1, 5, Blocks.STICKY_PISTON.defaultBlockState().setValue(net.minecraft.world.level.block.piston.PistonBaseBlock.FACING, Direction.EAST));
+                Working.add(level, pusher, 4, 1, 5, Blocks.GOLD_BLOCK.defaultBlockState());
+                Working.add(level, pusher, 3, 1, 4, Blocks.LEVER.defaultBlockState().setValue(net.minecraft.world.level.block.LeverBlock.FACE, net.minecraft.world.level.block.state.properties.AttachFace.FLOOR));
+                box(level, 5, 0, 4, 7, 0, 6, Blocks.STONE, null);
+                box(level, 5, 1, 5, 6, 1, 5, Blocks.BRICKS, null);
+                Structures.start(level, tub.stream().distinct().toList());
+                Structures.start(level, pusher);
+            });
+            this.hold(Items.WATER_BUCKET);
+            this.test.waitTicks(30);
+            this.click(new Vec3(-1.5, Y + 2.2, 3.4), -1.5, 1, 6.5);
+            this.view();
+            this.test.waitTicks(40);
+            this.picture("w0-water");
+            this.log("poured");
+            this.look(-1.5, Y + 0.2, 1.8, 0, 10);
+            this.test.waitTicks(5);
+            this.picture("w1-glass");
+            this.view();
+            this.test.waitTicks(5);
+            this.pull();
+            this.picture("w2-sliding");
+            this.log("sliding");
+            this.test.waitTicks(10);
+            this.picture("w3-pushed");
+            this.pull();
+            this.picture("w4-back");
+            this.test.waitTicks(10);
+            this.picture("w5-pulled");
+            this.log("pulled");
+            this.hold(Items.BUCKET);
+            this.click(new Vec3(-1.5, Y + 2.2, 3.4), -1.5, 1.8, 6.5);
+            this.test.waitTicks(60);
+            this.log("scooped");
+            this.view();
+            this.test.waitTicks(5);
+            this.picture("w6-dry");
+        }
+
+        private void view() {
+            this.look(1.5, Y + 3.2, -1, 0, 35);
+        }
+
+        static void toggle(final ServerLevel level, final BlockPos lever) {
+            Structures.in(level).stream().filter(s -> s.cell(lever.getX(), lever.getY(), lever.getZ()) >= 0).findFirst().ifPresent(s -> Within.run(s, within -> {
+                final BlockState now = level.getBlockState(lever).cycle(net.minecraft.world.level.block.LeverBlock.POWERED);
+                level.setBlock(lever, now, Block.UPDATE_ALL);
+                level.updateNeighborsAt(lever, now.getBlock());
+                level.updateNeighborsAt(lever.below(), now.getBlock());
+                return true;
+            }));
+        }
+
+        /** Whether the client had something that slides in any of its ticks. It only lasts two of them, too short to look now and then. */
+        static volatile boolean slid;
+        private static boolean watching;
+
+        static void watch() {
+            if (!watching) {
+                watching = true;
+                net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(mc -> slid |= mc.level != null && Structures.in(mc.level).stream().anyMatch(s -> !s.slides.isEmpty()));
+            }
+            slid = false;
+        }
+
+        /** Switches the lever and waits until the client shows how the blocks slide. */
+        private void pull() {
+            watch();
+            this.server(level -> toggle(level, LEVER));
+            for (int i = 0; i < 40; i++) {
+                if (slid) {
+                    WorldPhysics.LOGGER.info("CLIENT slides after {} ticks", i);
+                    return;
+                }
+                this.test.waitTick();
+            }
+            this.log("nothing slides");
+            this.server(level -> WorldPhysics.LOGGER.info("SERVER nothing slides: {}, at {}", seen(level), Structures.in(level).stream().map(s -> s.position() + (s.body.asleep() ? " asleep" : " awake")).toList()));
+            throw new AssertionError("nothing slides");
+        }
+
+        private void log(final String when) {
+            this.test.runOnClient(mc -> WorldPhysics.LOGGER.info("CLIENT {}: {} blocks of water, holding {}, bricks at {}, {} slides, {}", when,
+                    Structures.in(mc.level).stream().flatMap(s -> java.util.Arrays.stream(s.states)).filter(Flowing::wet).count(), mc.player.getMainHandItem(),
+                    BlockPos.betweenClosedStream(4, Y + 1, 5, 9, Y + 1, 5).filter(p -> mc.level.getBlockState(p).is(Blocks.BRICKS)).map(p -> p.getX()).toList(),
+                    Structures.in(mc.level).stream().mapToInt(s -> s.slides.size()).sum(), seen(mc.level)));
+        }
+    }
     /** Trunks fall into a shallow lake of lava. */
     public static final class Lava extends ClientPictures {
         @Override

@@ -23,9 +23,11 @@ public final class Config {
     static final Value<Boolean> LOAD_LIMITS = flag("loadLimits", true,
             "Overhangs break when they are too long or carry too much. 悬空太长或挂得太重就会断");
     static final Value<Boolean> FRACTURES = flag("fractures", true, "Structures break apart when they hit something hard enough. 摔得太重会裂开");
+    static final Value<Boolean> CHAIN = flag("chainCollapse", true,
+            "Large falling structures smash the walls they hit and can bring down other buildings. 大型倒塌物会撞坏旁边的建筑，也可能把它撞塌");
     static final Value<Double> STRENGTH = number("strength", 1.0, 0.01, 1000,
             "Multiplier for the strength of all materials. 所有材料的强度倍率，越大越结实");
-    static final Value<Integer> MAX_BLOCKS = whole("maxBlocksPerStructure", 8192, 1, 100_000,
+    static final Value<Integer> MAX_BLOCKS = whole("maxBlocksPerStructure", 20_000, 1, 100_000,
             "Larger unsupported structures stay in place. 超过这个方块数的悬空结构不会掉落");
     static final Value<Integer> MAX_STRUCTURES = whole("maxActiveStructures", 150, 1, 5_000,
             "No new structures are created above this count. 同时存在的物理结构上限");
@@ -78,6 +80,9 @@ public final class Config {
 
     private static void read(final String name, final String text) {
         for (final Value<?> value : ALL) {
+            if (value == MAX_BLOCKS && text.equals("8192")) {
+                continue; // the default of older versions, too little for a tower
+            }
             if (value.name.equals(name) && !value.parse(text)) {
                 WorldPhysics.LOGGER.warn("Setting {} cannot be {}, using {}", name, text, value.get());
             }

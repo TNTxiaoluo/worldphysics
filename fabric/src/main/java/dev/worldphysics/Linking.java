@@ -28,12 +28,13 @@ import java.util.function.IntSupplier;
 
 /**
  * Redstone between the world and structures that lie still. A block of a structure and a block of the world touch if the middle of the
- * place next to the one lies in the other. Wire does not join wire across this gap, everything else gives and takes power as usual,
- * one tick later.
+ * place next to the one lies in the other. Power goes across this gap as usual, one tick later.
  */
 public final class Linking {
     /** Farther than this and it is not the same place any more. */
     private static final double MOVED = 0.1, TURNED = 0.998;
+    /** Wire only climbs a step if the structure stands about upright. */
+    private static final double UPRIGHT = 0.9;
     private static final Direction[] WAYS = Direction.values();
     /** The structures that give or take power, all on the server thread. */
     private static final Map<Level, List<FallingStructure>> LINKED = new HashMap<>();
@@ -46,7 +47,7 @@ public final class Linking {
     static final class Link {
         private final Vec3 local, world;
         private final Quaternionf turn;
-        /** For blocks of the world: the power from each side, first the usual one, then the one that goes through full blocks. */
+        /** For blocks of the world: the power from each side, first the usual one, then the one that goes through full blocks, then that again without what came out of wire. */
         private Long2ObjectOpenHashMap<byte[]> given = new Long2ObjectOpenHashMap<>();
         /** For blocks of the structure: the power from the world, the usual one and 16 times the other. */
         private Long2IntOpenHashMap taken = new Long2IntOpenHashMap();
@@ -86,10 +87,12 @@ public final class Linking {
         }
         int best = signal;
         final long asks = pos.relative(way.getOpposite()).asLong();
+        // Wire that asks gives nothing itself in the meantime.
+        final int kind = !direct ? 0 : Blocks.REDSTONE_WIRE.defaultBlockState().isSignalSource() ? 6 : 12;
         for (final FallingStructure structure : linked) {
             final byte[] given = structure.link == null ? null : structure.link.given.get(asks);
             if (given != null) {
-                best = Math.max(best, given[way.get3DDataValue() + (direct ? 6 : 0)]);
+                best = Math.max(best, given[way.get3DDataValue() + kind]);
             }
         }
         return best;
@@ -266,17 +269,51 @@ public final class Linking {
             final BlockPos at = place(structure, next);
             // As in the world, wire gets nothing that came out of wire, or it would keep itself going for ever.
             final boolean wire = Within.real(level, at).is(Blocks.REDSTONE_WIRE);
-            if (wire && state.is(Blocks.REDSTONE_WIRE)) {
-                continue;
+            if (state.is(Blocks.REDSTONE_WIRE)) {
+                // One less with every step, so it dies down by itself when the source is gone.
+                final BlockPos other = wire(level, structure, cell, way, at);
+                if (other != null) {
+                    give(given, other, structure.toWorld(back), state.getValue(BlockStateProperties.POWER) - 1, 0, 0);
+                }
+                if (wire) {
+                    continue;
+                }
             }
             final int weak = Math.max(wire ? wireless : all, state.getSignal(level, cell, back)), strong = state.getDirectSignal(level, cell, back);
-            if (weak > 0 || strong > 0) {
-                final byte[] power = given.computeIfAbsent(at.asLong(), p -> new byte[12]);
-                final int side = structure.toWorld(back).get3DDataValue();
-                power[side] = (byte) Math.max(power[side], weak);
-                power[side + 6] = (byte) Math.max(power[side + 6], strong);
-            }
+            give(given, at, structure.toWorld(back), weak, strong, state.is(Blocks.REDSTONE_WIRE) ? 0 : strong);
         }
+    }
+
+    private static void give(final Long2ObjectOpenHashMap<byte[]> given, final BlockPos at, final Direction from, final int weak, final int strong, final int wireless) {
+        if (weak > 0 || strong > 0) {
+            final byte[] power = given.computeIfAbsent(at.asLong(), p -> new byte[18]);
+            final int side = from.get3DDataValue();
+            power[side] = (byte) Math.max(power[side], weak);
+            power[side + 6] = (byte) Math.max(power[side + 6], strong);
+            power[side + 12] = (byte) Math.max(power[side + 12], wireless);
+        }
+    }
+
+    /**
+     * The wire of the world that the wire of a structure leads to, up or down a step as well, or null.
+     *
+     * @param at the place in the world next to the wire of the structure
+     */
+    static @Nullable BlockPos wire(final Level level, final FallingStructure structure, final BlockPos cell, final Direction way, final BlockPos at) {
+        final BlockState there = Within.real(level, at);
+        if (there.is(Blocks.REDSTONE_WIRE)) {
+            return at;
+        }
+        if (way.getAxis().isVertical() || structure.turn(new Vec3(0, 1, 0)).y < UPRIGHT) {
+            return null;
+        }
+        final int above = structure.cell(cell.getX(), cell.getY() + 1, cell.getZ());
+        final boolean solid = there.isRedstoneConductor(level, at);
+        if (solid && above >= 0 && structure.states[above].isRedstoneConductor(level, cell.above())) {
+            return null;
+        }
+        final BlockPos step = solid ? at.above() : at.below();
+        return Within.real(level, step).is(Blocks.REDSTONE_WIRE) ? step : null;
     }
 
     /** The block of the world where this one of the structure lies. */

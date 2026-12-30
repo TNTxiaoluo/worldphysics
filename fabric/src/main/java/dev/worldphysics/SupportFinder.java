@@ -37,7 +37,13 @@ import java.util.Set;
 final class SupportFinder {
     static final TagKey<Block> ANCHORS = TagKey.create(Registries.BLOCK, Identifier.fromNamespaceAndPath("worldphysics", "anchors"));
     static final TagKey<Block> FLOATS = TagKey.create(Registries.BLOCK, Identifier.fromNamespaceAndPath("worldphysics", "floats"));
+    /** Nobody can break them, but makers of maps hide them in walls, and a wall does not hang on them. */
+    static final TagKey<Block> MACHINES = TagKey.create(Registries.BLOCK, Identifier.fromNamespaceAndPath("worldphysics", "machines"));
     private static final Direction[] DIRECTIONS = Direction.values();
+
+    private static final int NOWHERE = Integer.MIN_VALUE;
+    /** What stands on that many blocks needs no closer look. */
+    private static final int WIDE = 400;
 
     private final ServerLevel level;
     private final int maxBlocks;
@@ -48,6 +54,12 @@ final class SupportFinder {
     private final @Nullable BlockPos loosened;
     private final List<Stress.Fracture> fractures;
     private int inspected;
+    /** Everything is cut through between this layer and the next one, see Necks. */
+    private int cut = NOWHERE;
+    /** Where the last thing that was found stood on the layer below the cut. */
+    private final List<BlockPos> feet = new ArrayList<>();
+    /** Something was larger than allowed. */
+    private boolean tooLarge;
     /** Notches that something leans on, collected on the way to the ground. */
     private final Set<BlockPos> notches = new LinkedHashSet<>();
 
@@ -64,6 +76,25 @@ final class SupportFinder {
         this.loosened = loosened;
         this.level = level;
         this.maxBlocks = maxBlocks;
+    }
+
+    static SupportFinder above(final ServerLevel level, final int maxBlocks, final int cut) {
+        final SupportFinder finder = new SupportFinder(level, maxBlocks);
+        finder.cut = cut;
+        return finder;
+    }
+
+    List<BlockPos> feet() {
+        return this.feet;
+    }
+
+    /** These blocks stay where they are. */
+    void holds(final List<BlockPos> blocks) {
+        blocks.forEach(pos -> this.grounded.add(pos.asLong()));
+    }
+
+    boolean tooLarge() {
+        return this.tooLarge;
     }
 
     Set<BlockPos> notches() {
@@ -115,6 +146,9 @@ final class SupportFinder {
     }
 
     private boolean isFractured(final int x, final int y, final int z, final int dx, final int dy, final int dz) {
+        if (this.cut != NOWHERE && (dy == -1 && y == this.cut + 1 || dy == 1 && y == this.cut)) {
+            return true;
+        }
         for (final Stress.Fracture fracture : this.fractures) {
             if (fracture.separates(x, y, z, dx, dy, dz)) {
                 return true;
@@ -124,7 +158,7 @@ final class SupportFinder {
     }
 
     boolean isAnchor(final BlockState state, final BlockPos pos) {
-        if (state.getDestroySpeed(this.level, pos) < 0 || state.is(ANCHORS)) {
+        if ((state.getDestroySpeed(this.level, pos) < 0 || state.is(ANCHORS)) && !state.is(MACHINES)) {
             return true;
         }
         // Everything floats on lava, ice and lily pads also on water.
@@ -142,6 +176,7 @@ final class SupportFinder {
             return null;
         }
 
+        this.feet.clear();
         final LongOpenHashSet seen = new LongOpenHashSet();
         // Sorted by height only; the queue holds packed positions.
         final LongHeapPriorityQueue open = new LongHeapPriorityQueue((a, b) -> Integer.compare(BlockPos.getY(a), BlockPos.getY(b)));
@@ -158,7 +193,14 @@ final class SupportFinder {
             final BlockState state = this.state(x, y, z);
             this.inspected++;
 
-            if (state == null || y <= this.level.getMinY() || this.isAnchor(state, next.set(x, y, z)) || seen.size() > this.maxBlocks) {
+            if (this.cut != NOWHERE && y == this.cut + 1) {
+                final BlockState below = this.state(x, y - 1, z);
+                if (below != null && this.carries(below, next.set(x, y - 1, z))) {
+                    this.feet.add(new BlockPos(x, y - 1, z));
+                }
+            }
+            this.tooLarge |= seen.size() > this.maxBlocks;
+            if (state == null || y <= this.level.getMinY() || this.isAnchor(state, next.set(x, y, z)) || seen.size() > this.maxBlocks || this.feet.size() > WIDE) {
                 this.grounded.addAll(seen);
                 return null;
             }

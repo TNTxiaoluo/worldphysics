@@ -63,7 +63,7 @@ public final class LinkingTests {
         return Structures.in(h.getLevel()).stream().filter(s -> !s.isRemoved() && box.contains(s.position())).toList();
     }
 
-    /** Pistons push and pull blocks of their structure, but not into the terrain. */
+    /** Pistons push and pull blocks of their structure, but not if neither the terrain nor the structure can go anywhere. */
     @GameTest(structure = "worldphysics:empty", maxTicks = 60, environment = "worldphysics:break", skyAccess = true)
     public void pistons(final GameTestHelper h) {
         floor(h);
@@ -90,12 +90,14 @@ public final class LinkingTests {
         same(h, "pulled block", state(h, s, 5, 2, 6).getBlock(), Blocks.STONE);
         h.assertTrue(state(h, s, 6, 2, 6).isAir(), "left behind: " + state(h, s, 6, 2, 6));
 
-        final BlockPos wall = world(h, s, 6, 2, 6);
+        final BlockPos wall = world(h, s, 6, 2, 6), behind = world(h, s, 2, 1, 6); // otherwise it would push itself away
         h.getLevel().setBlockAndUpdate(wall, Blocks.BEDROCK.defaultBlockState());
+        h.getLevel().setBlockAndUpdate(behind, Blocks.BEDROCK.defaultBlockState());
         click(h, player, s, 4, 2, 5, Direction.UP);
         same(h, "piston in front of bedrock", state(h, s, 4, 2, 6).getValue(PistonBaseBlock.EXTENDED), false);
         same(h, "block in front of bedrock", state(h, s, 5, 2, 6).getBlock(), Blocks.STONE);
         h.getLevel().setBlockAndUpdate(wall, Blocks.AIR.defaultBlockState());
+        h.getLevel().setBlockAndUpdate(behind, Blocks.AIR.defaultBlockState());
 
         click(h, player, s, 9, 2, 5, Direction.UP);
         same(h, "gold", state(h, s, 9, 4, 6).getBlock(), Blocks.GOLD_BLOCK);
@@ -257,8 +259,8 @@ public final class LinkingTests {
         final boolean[] seen = new boolean[4];
         for (int t = 1; t < 1260; t += 3) {
             h.runAtTickTime(t, () -> {
-                seen[0] |= logs.burning;
-                seen[1] |= planks.burning;
+                seen[0] |= logs.burning || all(h).stream().anyMatch(s -> s.burning && count(s, Blocks.OAK_LOG) > 0); // it may have broken in the fall
+                seen[1] |= planks.burning || all(h).stream().anyMatch(s -> s.burning && count(s, Blocks.OAK_PLANKS) > 0);
                 if (!seen[2] && !seen[3] && count(rocks, Blocks.STONE) < 5) {
                     seen[2] = true;
                     WorldPhysics.LOGGER.info("TEST lava: the stone broke before tick {}: {}", h.getTick(), all(h).stream().map(s -> s.states[0].getBlock().getDescriptionId() + " " + s.states.length + " at " + s.position().subtract(Vec3.atLowerCornerOf(h.absolutePos(BlockPos.ZERO)))).toList());

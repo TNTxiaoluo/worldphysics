@@ -10,6 +10,8 @@
   "worldphysics.configuration.slantedBlocks.tooltip": "The same for stone, dirt, planks and all other full blocks. Sneak to break them whole.",
   "worldphysics.configuration.crushDamage": "Crushing Damage",
   "worldphysics.configuration.crushDamage.tooltip": "Multiplier for the damage done by falling structures. 1 is normal, 0 turns it off.",
+  "worldphysics.configuration.chainCollapse": "Collapses Spread",
+  "worldphysics.configuration.chainCollapse.tooltip": "Large falling structures smash the walls they hit and can bring down other buildings. Turn this off to keep everything else standing.",
   "worldphysics.configuration.loadLimits": "Overloaded Blocks Break",
   "worldphysics.configuration.loadLimits.tooltip": "Overhangs break when they are too long or carry too much.",
   "worldphysics.configuration.fractures": "Hard landings break things",

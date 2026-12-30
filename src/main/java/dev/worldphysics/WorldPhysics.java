@@ -19,9 +19,16 @@ public final class WorldPhysics {
     public static final String MOD_ID = "worldphysics";
     static final Logger LOGGER = LogUtils.getLogger();
 
+    static final CollapseManager MANAGER = new CollapseManager();
+
     public WorldPhysics(final IEventBus modBus, final ModContainer container) {
         container.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
-        final CollapseManager manager = new CollapseManager();
+        modBus.addListener((final net.neoforged.fml.event.config.ModConfigEvent.Loading event) -> {
+            if (event.getConfig().getSpec() == Config.SPEC && Config.MAX_BLOCKS.get() == 8192) {
+                Config.MAX_BLOCKS.set(Config.MAX_BLOCKS.getDefault()); // the default of older versions, too little for a tower
+            }
+        });
+        final CollapseManager manager = MANAGER;
         Chopping.init(modBus, manager);
         SlantedBlocks.init(modBus);
         FallingStructure.init(modBus);

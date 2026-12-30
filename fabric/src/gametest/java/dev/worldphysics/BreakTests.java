@@ -25,6 +25,10 @@ import java.util.UUID;
 
 /** Shapes, materials, breaking, arrows and chests of structures. */
 public final class BreakTests {
+    static {
+        Structures.busy = Double.MAX_VALUE; // the results shall not depend on how fast the computer is
+    }
+
     private static void fill(final GameTestHelper h, final int x1, final int y1, final int z1, final int x2, final int y2, final int z2, final Block block) {
         for (final BlockPos p : BlockPos.betweenClosed(x1, y1, z1, x2, y2, z2)) {
             h.setBlock(p.immutable(), block);

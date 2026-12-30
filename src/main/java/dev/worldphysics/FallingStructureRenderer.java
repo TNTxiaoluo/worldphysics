@@ -2,6 +2,7 @@ package dev.worldphysics;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.SheetedDecalTextureGenerator;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -27,7 +28,6 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
-import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.RenderTypeHelper;
@@ -37,6 +37,7 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 final class FallingStructureRenderer extends EntityRenderer<FallingStructure> {
@@ -51,8 +52,13 @@ final class FallingStructureRenderer extends EntityRenderer<FallingStructure> {
         modBus.addListener((final EntityRenderersEvent.RegisterRenderers event) -> event.registerEntityRenderer(FallingStructure.TYPE.get(), FallingStructureRenderer::new));
     }
 
-    /** The structure as a little world of its own, with the light and the colours of the place where it is now. */
-    private record View(FallingStructure structure) implements BlockAndTintGetter {
+    /**
+     * The structure as a little world of its own, with the light and the colours of the place where it is now.
+     *
+     * @param instead what is somewhere else at the moment, see Sliding
+     * @param only    whether there is nothing but that
+     */
+    private record View(FallingStructure structure, Map<BlockPos, BlockState> instead, boolean only) implements BlockAndTintGetter {
         private BlockPos world(final BlockPos pos) {
             return BlockPos.containing(this.structure.toWorld(Vec3.atCenterOf(pos)));
         }
@@ -92,13 +98,17 @@ final class FallingStructureRenderer extends EntityRenderer<FallingStructure> {
 
         @Override
         public BlockState getBlockState(final BlockPos pos) {
+            final BlockState other = this.instead.isEmpty() ? null : this.instead.get(pos);
+            if (other != null || this.only) {
+                return other != null ? other : Blocks.AIR.defaultBlockState();
+            }
             final int cell = this.structure.cell(pos.getX(), pos.getY(), pos.getZ());
             return cell < 0 ? Blocks.AIR.defaultBlockState() : this.structure.states[cell];
         }
 
         @Override
         public FluidState getFluidState(final BlockPos pos) {
-            return Fluids.EMPTY.defaultFluidState();
+            return this.getBlockState(pos).getFluidState();
         }
 
         @Override
@@ -112,18 +122,70 @@ final class FallingStructureRenderer extends EntityRenderer<FallingStructure> {
         }
     }
 
+    /** The game draws water for the ground only, so it has to be moved and turned. */
+    private record Water(VertexConsumer to, PoseStack.Pose pose, BlockPos pos) implements VertexConsumer {
+        @Override
+        public VertexConsumer addVertex(final float x, final float y, final float z) {
+            this.to.addVertex(this.pose, x - (this.pos.getX() & 15), y - (this.pos.getY() & 15), z - (this.pos.getZ() & 15));
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setColor(final int red, final int green, final int blue, final int alpha) {
+            this.to.setColor(red, green, blue, alpha);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv(final float u, final float v) {
+            this.to.setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv1(final int u, final int v) {
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv2(final int u, final int v) {
+            this.to.setUv2(u, v);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setNormal(final float x, final float y, final float z) {
+            this.to.setNormal(this.pose, x, y, z);
+            return this;
+        }
+    }
+
     @Override
     public void render(final FallingStructure entity, final float yaw, final float partial, final PoseStack pose, final MultiBufferSource buffers, final int light) {
         final Quaternionf turn = entity.before.slerp(entity.now, partial, new Quaternionf());
-        final var blocks = Minecraft.getInstance().getBlockRenderer();
-        final View view = new View(entity);
-        final RandomSource random = RandomSource.create();
-        final BlockPos aimed = HittingClient.target == entity && HittingClient.aim != null ? HittingClient.aim.getBlockPos() : null;
+        entity.slides.removeIf(slide -> slide.left(entity, partial) <= 0);
         pose.pushPose();
         pose.mulPose(turn);
-        for (int i = 0; i < entity.states.length; i++) {
-            final BlockState state = entity.states[i];
-            final BlockPos pos = new BlockPos(entity.cells[3 * i], entity.cells[3 * i + 1], entity.cells[3 * i + 2]);
+        draw(entity, new View(entity, Sliding.rest(entity), false), partial, pose, buffers);
+        for (final Sliding slide : entity.slides) {
+            final float left = slide.left(entity, partial);
+            pose.pushPose();
+            pose.translate(-left * slide.to.getStepX(), -left * slide.to.getStepY(), -left * slide.to.getStepZ());
+            draw(entity, new View(entity, slide.looks(left), true), partial, pose, buffers);
+            pose.popPose();
+        }
+        pose.popPose();
+    }
+
+    private static void draw(final FallingStructure entity, final View view, final float partial, final PoseStack pose, final MultiBufferSource buffers) {
+        final var blocks = Minecraft.getInstance().getBlockRenderer();
+        final RandomSource random = RandomSource.create();
+        final BlockPos aimed = HittingClient.target == entity && HittingClient.aim != null ? HittingClient.aim.getBlockPos() : null;        for (int i = 0; i < entity.states.length; i++) {
+            final BlockPos pos = entity.block(i);
+            final BlockState state = view.getBlockState(pos);
+            if (state.isAir()) {
+                continue;
+            }
             pose.pushPose();
             pose.translate(pos.getX() - entity.center.x, pos.getY() - entity.center.y, pos.getZ() - entity.center.z);
             if (state.getRenderShape() == RenderShape.MODEL) {
@@ -141,6 +203,8 @@ final class FallingStructureRenderer extends EntityRenderer<FallingStructure> {
                     blocks.getModelRenderer().tesselateWithoutAO(view, model, state, pos, pose, new SheetedDecalTextureGenerator(cracks, pose.last(), 1),
                             true, random, seed, OverlayTexture.NO_OVERLAY, data, null);
                 }
+            } else if (Flowing.wet(state)) {
+                blocks.renderLiquid(pos, view, new Water(buffers.getBuffer(RenderTypeHelper.getEntityRenderType(RenderType.translucent(), false)), pose.last(), pos), state, state.getFluidState());
             } else if (state.getRenderShape() != RenderShape.INVISIBLE && !renderEntity(entity, i, state, pos, partial, pose, buffers, LevelRenderer.getLightColor(view, pos))) {
                 blocks.renderSingleBlock(state, pose, buffers, LevelRenderer.getLightColor(view, pos), OverlayTexture.NO_OVERLAY);
             }
@@ -149,7 +213,6 @@ final class FallingStructureRenderer extends EntityRenderer<FallingStructure> {
             }
             pose.popPose();
         }
-        pose.popPose();
     }
 
     /** Chests, beds and the like know best how they look, and which way they face. @return whether that worked */

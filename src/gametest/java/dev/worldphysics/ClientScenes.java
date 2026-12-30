@@ -60,6 +60,7 @@ final class ClientScenes {
             case "working" -> working();
             case "burning" -> burning();
             case "lava" -> lava();
+            case "crossing" -> crossing();
             case "host" -> host();
             case "guest" -> guest();
             case "old", "old2" -> old(scene);
@@ -289,6 +290,75 @@ final class ClientScenes {
         server(1, level -> WorldPhysics.LOGGER.info("SERVER {} structures, {} ms per tick", Structures.in(level).size(), Structures.lastMillis));
     }
 
+    /** Water is poured into a tub and taken out again, and a piston moves a block of the world. */
+    private static void crossing() {
+        final Vec3 feet = new Vec3(-1.5, Y + 2.2, 3.4);
+        server(20, level -> {
+            player(level).setGameMode(GameType.CREATIVE);
+            level.setDayTime(5000);
+            box(level, -8, -1, -6, 9, -1, 12, Blocks.SMOOTH_STONE, null);
+            final List<BlockPos> tub = new ArrayList<>(), pusher = new ArrayList<>();
+            box(level, -4, 0, 4, 0, 1, 8, Blocks.OAK_PLANKS, tub);
+            box(level, -3, 1, 4, -1, 1, 4, Blocks.GLASS, null);
+            box(level, -3, 1, 5, -1, 1, 7, Blocks.AIR, null);
+            tub.removeIf(p -> level.getBlockState(p).isAir());
+            box(level, 1, 0, 4, 3, 0, 6, Blocks.SPRUCE_PLANKS, pusher);
+            add(level, pusher, 3, 1, 5, Blocks.STICKY_PISTON.defaultBlockState().setValue(net.minecraft.world.level.block.piston.PistonBaseBlock.FACING, Direction.EAST));
+            add(level, pusher, 4, 1, 5, Blocks.GOLD_BLOCK.defaultBlockState());
+            add(level, pusher, 3, 1, 4, lever());
+            box(level, 5, 0, 4, 7, 0, 6, Blocks.STONE, null);
+            box(level, 5, 1, 5, 6, 1, 5, Blocks.BRICKS, null);
+            Structures.start(level, tub);
+            Structures.start(level, pusher);
+        });
+        look(1.5, Y + 3.2, -1, 0, 35);
+        hold(Items.WATER_BUCKET);
+        after(30, () -> { });
+        click(feet, -1.5, 1, 6.5);
+        look(1.5, Y + 3.2, -1, 0, 35);
+        picture(50, "w0-water");
+        crossed("poured");
+        look(-1.5, Y + 0.2, 1.8, 0, 10);
+        picture(8, "w1-glass");
+        look(1.5, Y + 3.2, -1, 0, 35);
+        after(8, () -> { });
+        pull();
+        picture(1, "w2-sliding");
+        picture(10, "w3-pushed");
+        crossed("pushed");
+        pull();
+        picture(1, "w4-back");
+        picture(10, "w5-pulled");
+        crossed("pulled");
+        hold(Items.BUCKET);
+        click(feet, -1.5, 1.8, 6.5);
+        look(1.5, Y + 3.2, -1, 0, 35);
+        picture(60, "w6-dry");
+        crossed("scooped");
+    }
+
+    private static void toggle(final ServerLevel level, final BlockPos lever) {
+        Structures.in(level).stream().filter(s -> s.cell(lever.getX(), lever.getY(), lever.getZ()) >= 0).findFirst().ifPresent(s -> Within.run(s, within -> {
+            final BlockState now = level.getBlockState(lever).cycle(net.minecraft.world.level.block.LeverBlock.POWERED);
+            level.setBlock(lever, now, Block.UPDATE_ALL);
+            level.updateNeighborsAt(lever, now.getBlock());
+            level.updateNeighborsAt(lever.below(), now.getBlock());
+            return true;
+        }));
+    }
+
+    /** Switches the lever and waits until the client shows how the blocks slide. */
+    private static void pull() {
+        final BlockPos lever = new BlockPos(3, Y + 1, 4);
+        server(1, level -> toggle(level, lever));
+        until(() -> Structures.in(MC.level).stream().anyMatch(s -> !s.slides.isEmpty()), 40, () -> WorldPhysics.LOGGER.info("CLIENT slides"));
+    }
+
+    private static void crossed(final String when) {
+        after(1, () -> WorldPhysics.LOGGER.info("CLIENT {}: {} blocks of water, holding {}, bricks at {}, {}", when,
+                Structures.in(MC.level).stream().flatMap(s -> java.util.Arrays.stream(s.states)).filter(Flowing::wet).count(), MC.player.getMainHandItem(),
+                BlockPos.betweenClosedStream(4, Y + 1, 5, 9, Y + 1, 5).filter(p -> MC.level.getBlockState(p).is(Blocks.BRICKS)).map(p -> p.getX()).toList(), seen(MC.level)));
+    }
     /** Trunks fall into a shallow lake of lava. */
     private static void lava() {
         server(40, level -> {
@@ -343,6 +413,25 @@ final class ClientScenes {
         server(10, level -> aim(level.getServer().getPlayerList().getPlayers().get(1), other, new Vec3(11.5, Y + 1, -5.5)));
         until(() -> seen(MC.level).contains("gold"), 400, () -> WorldPhysics.LOGGER.info("HOST sees the block: {}", seen(MC.level)));
         picture(10, "h0-host");
+        // A piston and water, which the guest only knows from what the server tells.
+        server(1, level -> {
+            final List<BlockPos> pusher = new ArrayList<>(), cup = new ArrayList<>();
+            box(level, 16, 0, -6, 18, 0, -5, Blocks.OAK_PLANKS, pusher);
+            add(level, pusher, 18, 1, -5, Blocks.STICKY_PISTON.defaultBlockState().setValue(net.minecraft.world.level.block.piston.PistonBaseBlock.FACING, Direction.EAST));
+            add(level, pusher, 19, 1, -5, Blocks.DIAMOND_BLOCK.defaultBlockState());
+            add(level, pusher, 18, 1, -6, lever());
+            box(level, 19, 0, -5, 22, 0, -5, Blocks.STONE, null);
+            box(level, 20, 1, -5, 20, 1, -5, Blocks.BRICKS, null);
+            box(level, 16, 0, -13, 18, 1, -11, Blocks.OAK_PLANKS, cup);
+            box(level, 17, 1, -12, 17, 1, -12, Blocks.AIR, null);
+            cup.remove(new BlockPos(17, Y + 1, -12));
+            Structures.start(level, pusher);
+            Within.run(Structures.start(level, cup), within -> {
+                within.pour(Map.of(new BlockPos(17, Y + 1, -12), Blocks.WATER.defaultBlockState()));
+                return true;
+            });
+        });
+        server(40, level -> toggle(level, new BlockPos(18, Y + 1, -6)));
         until(() -> MC.getSingleplayerServer().getPlayerList().getPlayers().size() == 1, 1200, () -> { });
         log("HOST after the guest left");
     }
@@ -371,6 +460,11 @@ final class ClientScenes {
         after(1, () -> MC.options.keyUse.setDown(false));
         until(() -> seen(MC.level).contains("gold"), 100, () -> WorldPhysics.LOGGER.info("GUEST placed a block: {}", seen(MC.level)));
         picture(10, "i0-guest");
+        until(() -> Structures.in(MC.level).stream().anyMatch(s -> !s.slides.isEmpty()), 400, () -> WorldPhysics.LOGGER.info("GUEST sees it slide"));
+        after(12, () -> {
+            final boolean same = MC.level.getBlockState(new BlockPos(21, Y + 1, -5)).is(Blocks.BRICKS) && MC.level.getBlockState(new BlockPos(20, Y + 1, -5)).isAir() && seen(MC.level).contains("water=1");
+            WorldPhysics.LOGGER.info("GUEST {}: {}", same ? "sees the same as the host" : "AssertionError, sees something else", seen(MC.level));
+        });
         after(20, () -> {
             MC.level.disconnect();
             MC.disconnect(new TitleScreen());

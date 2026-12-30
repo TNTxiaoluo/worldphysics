@@ -21,6 +21,7 @@ import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.RandomizableContainer;
 import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.WorldlyContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -36,6 +37,7 @@ import net.minecraft.world.inventory.HopperMenu;
 import net.minecraft.world.inventory.ShulkerBoxMenu;
 import net.minecraft.world.inventory.SmokerMenu;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BarrelBlock;
 import net.minecraft.world.level.block.BlastFurnaceBlock;
 import net.minecraft.world.level.block.Block;
@@ -52,11 +54,16 @@ import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.BaseContainerBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
+import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
+
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 
 /** Right clicks on structures: chests, furnaces and the like open, switches switch, and blocks are placed. */
 public final class Opening {
@@ -234,6 +241,73 @@ public final class Opening {
         return inside;
     }
 
+    /**
+     * What a hopper or dropper finds at a point where the game itself finds nothing: for one of the world the chest of a structure,
+     * for one of a structure the chest of the world or of another structure.
+     */
+    public static @Nullable Container at(final Level level, final Vec3 point) {
+        final Within within = Within.of(level);
+        if (within != null) {
+            if (!within.state(BlockPos.containing(point)).isAir()) {
+                return null;
+            }
+            final BlockPos real = BlockPos.containing(within.toWorld(point));
+            final Container found = within.outside(() -> HopperBlockEntity.getContainerAt(level, real));
+            return found == null ? null : stand(found instanceof WorldlyContainer, (proxy, method, arguments) -> within.outside(() -> {
+                final Object[] turned = arguments == null ? new Object[0] : arguments.clone();
+                for (int i = 0; i < turned.length; i++) {
+                    turned[i] = turned[i] instanceof final Direction way ? within.structure().toWorld(way) : turned[i];
+                }
+                return call(method, found, turned);
+            }));
+        }
+        for (final FallingStructure structure : Structures.in(level)) {
+            if (structure.isRemoved() || structure.position().distanceTo(point) > structure.reach()) {
+                continue;
+            }
+            final BlockPos block = BlockPos.containing(structure.toLocal(point));
+            final int cell = structure.cell(block.getX(), block.getY(), block.getZ());
+            final Inside inside = cell < 0 || !opens(structure.states[cell]) ? null : inside(structure, cell);
+            if (inside == null) {
+                continue;
+            }
+            unpack(inside, null);
+            final int half = otherHalf(structure, cell);
+            final Inside second = half < 0 ? null : inside(structure, half);
+            if (second != null) {
+                unpack(second, null);
+                return both(structure, cell, inside, second);
+            }
+            return !(inside.items instanceof WorldlyContainer) ? inside : stand(true, (proxy, method, arguments) -> {
+                if (method.getDeclaringClass() != WorldlyContainer.class) {
+                    return call(method, inside, arguments);
+                }
+                for (int i = 0; i < arguments.length; i++) {
+                    arguments[i] = arguments[i] instanceof final Direction way ? structure.toLocal(way) : arguments[i];
+                }
+                return call(method, inside.items, arguments);
+            });
+        }
+        return null;
+    }
+
+    private static Container stand(final boolean sided, final InvocationHandler answers) {
+        return (Container) Proxy.newProxyInstance(Opening.class.getClassLoader(), new Class<?>[]{sided ? WorldlyContainer.class : Container.class}, answers);
+    }
+
+    private static Object call(final Method method, final Object on, final Object @Nullable [] arguments) {
+        try {
+            return method.invoke(on, arguments);
+        } catch (final ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static Container both(final FallingStructure structure, final int cell, final Inside inside, final Inside second) {
+        final boolean first = structure.states[cell].getValue(ChestBlock.TYPE) == ChestType.RIGHT;
+        return new CompoundContainer(first ? inside : second, first ? second : inside);
+    }
+
     /** The other half of a double chest, or -1. */
     private static int otherHalf(final FallingStructure structure, final int cell) {
         final BlockState state = structure.states[cell];
@@ -314,8 +388,7 @@ public final class Opening {
                 return;
             }
             unpack(second, player);
-            final boolean first = state.getValue(ChestBlock.TYPE) == ChestType.RIGHT;
-            all = new CompoundContainer(first ? inside : second, first ? second : inside);
+            all = both(structure, cell, inside, second);
             title = inside.entity instanceof final BaseContainerBlockEntity named && named.hasCustomName() ? title : Component.translatable("container.chestDouble");
         }
         final Container shown = all;
@@ -325,7 +398,7 @@ public final class Opening {
         }
     }
 
-    private static void unpack(final Inside inside, final ServerPlayer player) {
+    private static void unpack(final Inside inside, final @Nullable ServerPlayer player) {
         if (inside.entity instanceof final RandomizableContainer loot && loot.getLootTable() != null) {
             loot.unpackLootTable(player);
             inside.save();

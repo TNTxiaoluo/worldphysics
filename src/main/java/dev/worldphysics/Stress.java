@@ -40,14 +40,14 @@ final class Stress {
     private static final int MAX_RUNS = 3000;
     /** Blocks in one analysis. Terrain above large caves reaches this and stays as it is. */
     private static final int MAX_SIZE = 10_000;
-    private static final int MAX_ROUNDS = 24;
+    private static final int MAX_ROUNDS = 60;
     /** So many blocks straight down count as ground. */
-    private static final int DEEP = 24;
+    private static final int DEEP = 80;
     private static final int MAX_HEIGHT = 64;
     /** Terrain above caves: thick on all four sides, so it carries itself. */
     private static final int MASSIF = 6;
     /** Thicker contacts never break. */
-    private static final int THICK = 4;
+    private static final int THICK = 16;
 
     interface Collapse {
         void accept(List<BlockPos> blocks, BlockPos start, BlockPos cause, @Nullable Vector3d lean);
@@ -118,10 +118,10 @@ final class Stress {
         if (state.getBlock() instanceof final NotchedLogBlock notched) {
             return strength(source != null ? source : notched.log().defaultBlockState(), null) * NOTCHED[NotchedLogBlock.total(state) - 1];
         }
-        if (state.getDestroySpeed(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) < 0) {
+        if (state.getDestroySpeed(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) < 0 && !state.is(SupportFinder.MACHINES)) {
             return 1.0E9; // bedrock and the like
         }
-        if (state.is(STRONG)) {
+        if (state.is(STRONG) || state.is(SupportFinder.MACHINES)) {
             return 150;
         }
         if (state.is(BlockTags.LOGS)) {

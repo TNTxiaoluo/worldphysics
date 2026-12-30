@@ -68,11 +68,15 @@ final class FallingStructureRenderer extends EntityRenderer<FallingStructure, Fa
     private static final Set<Block> NOT_ALONE = new HashSet<>();
     private static final int OUTLINE = ARGB.black(102);
 
+    private record Part(StructureMesh mesh, Vec3 at) {
+    }
+
     static final class State extends EntityRenderState {
         final Quaternionf turn = new Quaternionf();
         /** The first block, seen from the centre of mass. */
         Vec3 start = Vec3.ZERO;
-        @Nullable StructureMesh mesh;
+        /** The structure itself, and what pistons move in it. */
+        final List<Part> parts = new ArrayList<>();
         int[] light = new int[0];
         StructureMesh.Sides sides = StructureMesh.Sides.EVEN;
         final List<Extra> extras = new ArrayList<>();
@@ -201,8 +205,17 @@ final class FallingStructureRenderer extends EntityRenderer<FallingStructure, Fa
         final BlockPos origin = StructureMesh.origin(entity);
         entity.before.slerp(entity.now, partial, state.turn);
         state.start = new Vec3(origin.getX() - entity.center.x, origin.getY() - entity.center.y, origin.getZ() - entity.center.z);
-        state.mesh = StructureMesh.of(entity);
-        state.light = state.mesh.light(entity);
+        if (entity.slides.removeIf(slide -> slide.left(entity, partial) <= 0)) {
+            entity.drawn = null;
+        }
+        final StructureMesh mesh = StructureMesh.of(entity);
+        state.parts.clear();
+        state.parts.add(new Part(mesh, Vec3.ZERO));
+        for (final Sliding slide : entity.slides) {
+            final float left = slide.left(entity, partial);
+            state.parts.add(new Part(StructureMesh.of(entity, slide, left), new Vec3(slide.to.getStepX(), slide.to.getStepY(), slide.to.getStepZ()).scale(-left)));
+        }
+        state.light = mesh.light(entity);
         state.sides = StructureMesh.Sides.in((ClientLevel) entity.level());
         state.extras.clear();
         for (int i = 0; i < entity.states.length; i++) {
@@ -276,8 +289,7 @@ final class FallingStructureRenderer extends EntityRenderer<FallingStructure, Fa
     @Override
     public void submit(final State state, final PoseStack pose, final SubmitNodeCollector collector, final CameraRenderState camera) {
         super.submit(state, pose, collector, camera);
-        final StructureMesh mesh = state.mesh;
-        if (mesh == null) {
+        if (state.parts.isEmpty()) {
             return;
         }
         pose.pushPose();
@@ -286,20 +298,26 @@ final class FallingStructureRenderer extends EntityRenderer<FallingStructure, Fa
         final int[] light = state.light;
         final Quaternionf turn = new Quaternionf(state.turn);
         final StructureMesh.Sides sides = state.sides;
-        for (final ChunkSectionLayer layer : mesh.layers()) {
-            //#if >=26.2
-            collector.submitCustomGeometry(pose, ChunkSectionLayerHelper.getMovingBlockRenderType(layer), (at, buffer) -> mesh.draw(layer, at, buffer, light, turn, sides));
-            //#elseif >=26.1
-            //$$ collector.order(seeThrough(layer) ? 1 : 0).submitCustomGeometry(pose, ChunkSectionLayerHelper.getMovingBlockRenderType(layer), (at, buffer) -> mesh.draw(layer, at, buffer, light, turn, sides));
-            //#else
-            //$$ final boolean last = seeThrough(layer);
-            //$$ collector.order(last ? 1 : 0).submitCustomGeometry(pose, ChunkSectionLayerHelper.getMovingBlockRenderType(layer), (at, buffer) -> {
-            //$$     if (last) {
-            //$$         drawWaiting();
-            //$$     }
-            //$$     mesh.draw(layer, at, buffer, light, turn, sides);
-            //$$ });
-            //#endif
+        for (final Part part : state.parts) {
+            final StructureMesh mesh = part.mesh;
+            pose.pushPose();
+            pose.translate(part.at.x, part.at.y, part.at.z);
+            for (final ChunkSectionLayer layer : mesh.layers()) {
+                //#if >=26.2
+                collector.submitCustomGeometry(pose, ChunkSectionLayerHelper.getMovingBlockRenderType(layer), (at, buffer) -> mesh.draw(layer, at, buffer, light, turn, sides));
+                //#elseif >=26.1
+                //$$ collector.order(seeThrough(layer) ? 1 : 0).submitCustomGeometry(pose, ChunkSectionLayerHelper.getMovingBlockRenderType(layer), (at, buffer) -> mesh.draw(layer, at, buffer, light, turn, sides));
+                //#else
+                //$$ final boolean last = seeThrough(layer);
+                //$$ collector.order(last ? 1 : 0).submitCustomGeometry(pose, ChunkSectionLayerHelper.getMovingBlockRenderType(layer), (at, buffer) -> {
+                //$$     if (last) {
+                //$$         drawWaiting();
+                //$$     }
+                //$$     mesh.draw(layer, at, buffer, light, turn, sides);
+                //$$ });
+                //#endif
+            }
+            pose.popPose();
         }
         for (final Extra extra : state.extras) {
             pose.pushPose();
@@ -357,24 +375,29 @@ final class FallingStructureRenderer extends EntityRenderer<FallingStructure, Fa
     //$$ @Override
     //$$ public void render(final State state, final PoseStack pose, final MultiBufferSource buffers, final int lightOfAll) {
     //$$     super.render(state, pose, buffers, lightOfAll);
-    //$$     if (state.mesh == null) {
+    //$$     if (state.parts.isEmpty()) {
     //$$         return;
     //$$     }
     //$$     pose.pushPose();
     //$$     pose.rotate(state.turn);
     //$$     pose.translate(state.start.x, state.start.y, state.start.z);
     //$$     final boolean usual = buffers == Minecraft.getInstance().renderBuffers().bufferSource(); // not for the shadows of shaders
-    //$$     for (final ChunkSectionLayer layer : state.mesh.layers()) {
-    //$$         if (usual && seeThrough(layer)) { // the state is used again for the next structure
-    //$$             final StructureMesh mesh = state.mesh;
-    //$$             final PoseStack.Pose at = pose.last().copy();
-    //$$             final int[] light = state.light;
-    //$$             final Quaternionf turn = new Quaternionf(state.turn);
-    //$$             final StructureMesh.Sides sides = state.sides;
-    //$$             LATER.add(later -> mesh.draw(layer, at, later.getBuffer(RenderLayerHelper.getMovingBlockLayer(layer)), light, turn, sides));
-    //$$         } else {
-    //$$             state.mesh.draw(layer, pose.last(), buffers.getBuffer(RenderLayerHelper.getMovingBlockLayer(layer)), state.light, state.turn, state.sides);
+    //$$     for (final Part part : state.parts) {
+    //$$         pose.pushPose();
+    //$$         pose.translate(part.at.x, part.at.y, part.at.z);
+    //$$         final StructureMesh mesh = part.mesh;
+    //$$         for (final ChunkSectionLayer layer : mesh.layers()) {
+    //$$             if (usual && seeThrough(layer)) { // the state is used again for the next structure
+    //$$                 final PoseStack.Pose at = pose.last().copy();
+    //$$                 final int[] light = state.light;
+    //$$                 final Quaternionf turn = new Quaternionf(state.turn);
+    //$$                 final StructureMesh.Sides sides = state.sides;
+    //$$                 LATER.add(later -> mesh.draw(layer, at, later.getBuffer(RenderLayerHelper.getMovingBlockLayer(layer)), light, turn, sides));
+    //$$             } else {
+    //$$                 mesh.draw(layer, pose.last(), buffers.getBuffer(RenderLayerHelper.getMovingBlockLayer(layer)), state.light, state.turn, state.sides);
+    //$$             }
     //$$         }
+    //$$         pose.popPose();
     //$$     }
     //$$     for (final Extra extra : state.extras) {
     //$$         pose.pushPose();

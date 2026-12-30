@@ -18,6 +18,8 @@ public final class Space {
     /** How strongly soft cubes brake the rolling, per second. */
     public double drag = 0.5;
     private static final int ITERATIONS = 8, HUGE = 1500;
+    /** Steps per tick that still look right when there is too much to do. */
+    public static final int FEW = 4;
     private static final double MAX_SPEED = 60;
     private static final double QUIET_SPEED = 0.04;
     private static final double QUIET_TIME = 0.5;
@@ -31,6 +33,18 @@ public final class Space {
     /** Soft cubes of the terrain that broke during this tick, x, y, z each. */
     public final List<int[]> broken = new ArrayList<>();
     public final List<Body> bodies = new ArrayList<>();
+    /** Where something heavy ran into the terrain or lay on it during this tick. */
+    public final List<Blow> blows = new ArrayList<>();
+    /** Impulse that knocks a cube of the terrain out of its place, for each unit of strength. 0 if nothing can. */
+    public double ram;
+    /** Lighter bodies and slower ones do no harm to walls. */
+    private static final double RAM_MASS = 150, RAM_SPEED = 4;
+    /** Whatever is thicker than that is ground and not a wall. */
+    private static final int WALL = 4;
+
+    /** @param broken whether that cube gave way */
+    public record Blow(Body body, int x, int y, int z, Vector3d impulse, boolean broken) {
+    }
     private final Solid terrain;
     private final double gravity;
     private final double friction;
@@ -57,6 +71,9 @@ public final class Space {
         boolean soft;
         /** A soft cube of the terrain, or null. */
         int[] ground;
+        /** The cube of a wall that is touched by something heavy, or null, and the most it can hold back when it is hit. */
+        int[] wall;
+        double holds;
     }
 
     private static final class Group {
@@ -94,6 +111,9 @@ public final class Space {
      */
     private static final int CROWD = 3;
     private static final double CREEP = 1, STICK = 8, CALM = 6;
+    /** With too much to do, whatever leans on something and trembles comes to rest so much sooner. */
+    private static final double HURRY = 2.5;
+    private boolean busy;
     /** Costs of a way out that does not lead back along the surface the corner belongs to. */
     private static final double SEAM = 0.3, BACKWARDS = -0.2;
     /** More contacts between two bodies than this get thinned out. */
@@ -120,6 +140,7 @@ public final class Space {
     public void step(final double time, final int parts) {
         this.time = time;
         this.broken.clear();
+        this.blows.clear();
         this.tick++;
         int count = 0;
         for (final Body body : this.bodies) {
@@ -132,8 +153,9 @@ public final class Space {
                 this.dip(body);
             }
         }
+        this.busy = parts <= FEW || this.contacts.size() > HUGE;
         // A mountain that comes down shall not stop the game.
-        final int steps = this.contacts.size() > HUGE ? (parts + 1) / 2 : parts;
+        final int steps = this.contacts.size() > HUGE ? Math.min(parts, FEW) : parts;
         for (int i = 0; i < steps; i++) {
             this.step(time / steps);
         }
@@ -286,6 +308,13 @@ public final class Space {
                     this.crushGround(c.a, c.ground);
                 }
             }
+            if (c.wall != null && c.impulse[0] > 0) {
+                final boolean breaks = c.impulse[0] >= 0.999 * c.holds;
+                this.blows.add(new Blow(c.a, c.wall[0], c.wall[1], c.wall[2], new Vector3d(-c.nx, -c.ny, -c.nz).mul(c.impulse[0]), breaks));
+                if (breaks && c.a.around != null) {
+                    c.a.around.clear(c.wall[0], c.wall[1], c.wall[2]);
+                }
+            }
             note(c);
             if (c.memory >= 0) {
                 c.store[c.memory] = c.direction + 1;
@@ -300,7 +329,7 @@ public final class Space {
                 continue;
             }
             // Trembling does not count, only getting somewhere. The outermost corner counts, long bodies turn slowly but still move.
-            if (body.position.distance(body.restPosition) + distance(body.turn, body.restTurn) * Math.min(body.radius, 4) < (body.others >= CROWD ? CALM : 1) * QUIET_SPEED * QUIET_TIME) {
+            if (body.position.distance(body.restPosition) + distance(body.turn, body.restTurn) * Math.min(body.radius, 4) < (body.others >= CROWD ? CALM : 1) * (this.busy && body.others > 0 ? HURRY : 1) * QUIET_SPEED * QUIET_TIME) {
                 body.quiet += h;
             } else {
                 body.quiet = 0;
@@ -325,23 +354,12 @@ public final class Space {
         final Near found = a.near.computeIfAbsent(b, x -> new Near());
         final Vector3d at = a.turn.transformTranspose(b.position.sub(a.position, new Vector3d()));
         final Matrix3d turn = a.turn.transpose(new Matrix3d()).mul(b.turn);
-        if (found.corners == null || at.distance(found.at) + distance(turn, found.turn) * b.radius > MARGIN) {
+        if (found.corners == null || at.distance(found.at) + distance(turn, found.turn) * Math.min(b.radius, at.length() + a.radius + MARGIN) > MARGIN) {
             found.at.set(at);
             found.turn.set(turn);
             final int[] before = found.corners == null ? new int[0] : found.corners;
-            int[] now = new int[16];
-            int n = 0;
-            final double far = MARGIN + REACH;
-            final Vector3d p = new Vector3d();
-            for (int i = 0; i < b.points.length; i += 3) {
-                turn.transform(b.points[i], b.points[i + 1], b.points[i + 2], p).add(at).add(a.center);
-                if (a.close(p, far)) {
-                    if (n == now.length) {
-                        now = java.util.Arrays.copyOf(now, 2 * n);
-                    }
-                    now[n++] = i / 3;
-                }
-            }
+            final int[] now = b.closeTo(a, turn, at.add(a.center, new Vector3d()), MARGIN + REACH);
+            final int n = now.length;
             final double[] memory = new double[4 * n];
             for (int i = 0, k = 0; i < n; i++) {
                 while (k < before.length && before[k] < now[i]) {
@@ -351,7 +369,7 @@ public final class Space {
                     System.arraycopy(found.memory, 4 * k, memory, 4 * i, 4);
                 }
             }
-            found.corners = java.util.Arrays.copyOf(now, n);
+            found.corners = now;
             found.memory = memory;
         }
         if (found.used < this.now - 1) {
@@ -498,6 +516,9 @@ public final class Space {
         final int cx = (int) Math.floor(x), cy = (int) Math.floor(y), cz = (int) Math.floor(z);
         final double fx = x - cx, fy = y - cy, fz = z - cz;
         if (!solid.at(cx, cy, cz)) {
+            if (inside(fx) && inside(fy) && inside(fz)) {
+                return; // most of them are nowhere near anything
+            }
             for (int d = 0; d < 6; d++) {
                 final double gap = gap(d, fx, fy, fz);
                 if (gap < REACH && back(inward, d ^ 1) > 0.3 && solid.at(cx + DIRECTIONS[d][0], cy + DIRECTIONS[d][1], cz + DIRECTIONS[d][2])) {
@@ -563,6 +584,10 @@ public final class Space {
         }
     }
 
+    private static boolean inside(final double f) {
+        return f >= REACH && f <= 1 - REACH;
+    }
+
     private static double gap(final int direction, final double fx, final double fy, final double fz) {
         final double f = direction < 2 ? fx : direction < 4 ? fy : fz;
         return (direction & 1) == 0 ? 1 - f : f;
@@ -618,8 +643,9 @@ public final class Space {
     }
     private double extent(final Body a, final int axis) {
         double most = 0;
+        final Vector3d row = a.turn.getRow(axis, new Vector3d());
         for (int i = 0; i < a.corners.length; i += 3) {
-            most = Math.max(most, Math.abs(a.turn.getRow(axis, new Vector3d()).dot(a.corners[i], a.corners[i + 1], a.corners[i + 2])));
+            most = Math.max(most, Math.abs(row.x * a.corners[i] + row.y * a.corners[i + 1] + row.z * a.corners[i + 2]));
         }
         return most + 0.1;
     }
@@ -762,6 +788,27 @@ public final class Space {
         }
         final double speed = c.bounce > 0 ? -speed(c, 0) : 0;
         c.rebound = speed > BOUNCING && c.depth + speed * h > 0 ? c.bounce * speed : 0;
+        if (b == null && this.ram > 0 && a.mass >= RAM_MASS && c.ground == null) {
+            final double fast = -speed(c, 0);
+            this.strike(c, other, fast > RAM_SPEED && c.depth + fast * h > 0);
+        }
+    }
+
+    private void strike(final Contact c, final Stuff stuff, final boolean hard) {
+        final Surroundings around = c.a.around;
+        final int x = (int) Math.floor(c.ra[0] + c.a.position.x - 0.1 * c.nx), y = (int) Math.floor(c.ra[1] + c.a.position.y - 0.1 * c.ny), z = (int) Math.floor(c.ra[2] + c.a.position.z - 0.1 * c.nz);
+        if (!around.any(x, y, z)) {
+            return;
+        }
+        final double ax = Math.abs(c.nx), ay = Math.abs(c.ny), az = Math.abs(c.nz);
+        final int dx = ax >= ay && ax >= az ? (int) -Math.signum(c.nx) : 0, dy = dx == 0 && ay >= az ? (int) -Math.signum(c.ny) : 0, dz = dx == 0 && dy == 0 ? (int) -Math.signum(c.nz) : 0;
+        for (int k = 1; k <= WALL; k++) {
+            if (!around.any(x + k * dx, y + k * dy, z + k * dz)) {
+                c.wall = new int[]{x, y, z};
+                c.holds = !hard || stuff.strength() >= Stuff.UNBREAKABLE ? Double.MAX_VALUE : this.ram * stuff.strength();
+                return;
+            }
+        }
     }
 
     /** Starts with what held the body in the step before. */
@@ -785,7 +832,10 @@ public final class Space {
 
     private void solve(final Contact c, final double h, final boolean push) {
         final double wanted = c.rebound > 0 ? c.rebound : c.depth < 0 ? c.depth / h : push ? Math.min(c.b == null ? MAX_PUSH : MAX_PARTING, 0.2 / h * Math.max(0, c.depth - SLOP)) : 0;
-        final double normal = Math.max(0, c.impulse[0] - c.weight[0] * (speed(c, 0) - wanted));
+        double normal = Math.max(0, c.impulse[0] - c.weight[0] * (speed(c, 0) - wanted));
+        if (c.wall != null) {
+            normal = Math.min(normal, c.holds);
+        }
         this.push(c, 0, normal - c.impulse[0]);
         c.impulse[0] = normal;
         final double limit = this.friction * c.grip * normal;

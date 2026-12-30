@@ -1,0 +1,26 @@
+plugins {
+    id 'java'
+    id 'net.minecraftforge.gradle' version '[6.0,6.2)'
+}
+
+version = mod_version
+group = 'dev.worldphysics'
+base { archivesName = 'worldphysics-forge-1.12.2' }
+if (project.hasProperty('outDir')) {
+    layout.buildDirectory = file(project.property('outDir'))
+}
+
+// The game runs on Java 8; a newer JDK can compile for it.
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 8
+}
+
+minecraft {
+    mappings channel: 'stable', version: '39-1.12'
+}
+
+dependencies {
+    minecraft 'net.minecraftforge:forge:1.12.2-14.23.5.2860'
+}

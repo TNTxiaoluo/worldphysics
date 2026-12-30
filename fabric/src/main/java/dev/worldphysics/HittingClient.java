@@ -9,6 +9,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemUseAnimation;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -51,6 +52,8 @@ public final class HittingClient {
         });
         ClientPlayNetworking.registerGlobalReceiver(Hitting.Blocks.TYPE, (blocks, context) -> Hitting.take(context.client().level, blocks));
         ClientPlayNetworking.registerGlobalReceiver(Hitting.Changed.TYPE, (changed, context) -> Hitting.take(context.client().level, changed));
+        ClientPlayNetworking.registerGlobalReceiver(Sliding.Slide.TYPE, (slide, context) -> Sliding.take(context.client().level, slide));
+        ClientPlayNetworking.registerGlobalReceiver(Sliding.Moved.TYPE, (moved, context) -> Sliding.take(context.client().level, moved));
     }
 
     /** @return whether the click was for a structure, so that it must not do anything else */
@@ -103,11 +106,12 @@ public final class HittingClient {
             reach = Math.min(reach, mc.hitResult.getLocation().distanceTo(eye));
         }
         final Vec3 end = eye.add(player.getViewVector(1).scale(reach));
+        final boolean bucket = !mc.options.keyAttack.isDown() && (player.getMainHandItem().is(Items.BUCKET) || player.getOffhandItem().is(Items.BUCKET));
         for (final FallingStructure structure : Structures.in(player.level())) {
             if (structure.distanceToSqr(eye) > (structure.reach() + reach) * (structure.reach() + reach)) {
                 continue;
             }
-            final BlockHitResult hit = structure.clip(eye, end);
+            final BlockHitResult hit = structure.clip(eye, end, false, bucket);
             if (hit != null) {
                 final double distance = structure.toWorld(hit.getLocation()).distanceTo(eye);
                 if (distance < reach) {

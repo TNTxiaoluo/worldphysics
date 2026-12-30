@@ -11,6 +11,8 @@
   "worldphysics.configuration.slantedBlocks.tooltip": "石头、泥土、木板等完整方块每次也只挖掉四分之一。潜行时一下挖掉整格。",
   "worldphysics.configuration.crushDamage": "砸伤倍率",
   "worldphysics.configuration.crushDamage.tooltip": "被倒下的东西砸到时的伤害倍数。1 为正常，2 为两倍，0 为不受伤。",
+  "worldphysics.configuration.chainCollapse": "撞塌旁边的建筑",
+  "worldphysics.configuration.chainCollapse.tooltip": "大型倒塌物会撞坏碰到的墙，也可能把旁边的楼一起撞塌。关掉后，别的建筑不会被撞坏。",
   "worldphysics.configuration.loadLimits": "太重会断",
   "worldphysics.configuration.loadLimits.tooltip": "悬空太长或挂得太重的部分会断裂掉落。",
   "worldphysics.configuration.fractures": "摔得太重会裂开",

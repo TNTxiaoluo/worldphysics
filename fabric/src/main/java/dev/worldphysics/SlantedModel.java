@@ -223,6 +223,13 @@ final class SlantedModel implements BlockStateModel {
         return nowhere && minecraft.level != null && minecraft.isSameThread() ? SlantedBlock.source(minecraft.level, pos) : Blocks.STONE.defaultBlockState();
     }
 
+    //#if <26.1
+    //$$ /** Always says it, never leaves it to the default: Sodium 0.6 does not know one while it draws cracks and stops the game. */
+    //$$ private static TriState shaded(final Piece piece, final BlockAndTintGetter level, final BlockState state) {
+    //$$     return piece.occlusion && level != net.minecraft.world.level.EmptyBlockAndTintGetter.INSTANCE && Minecraft.useAmbientOcclusion() && state.getLightEmission() == 0 ? TriState.TRUE : TriState.FALSE;
+    //$$ }
+    //$$
+    //#endif
     //#if >=1.21.5
     @Override
     //#endif
@@ -237,12 +244,16 @@ final class SlantedModel implements BlockStateModel {
             //#if <26.1
             //$$ emitter.renderLayer(net.minecraft.client.renderer.ItemBlockRenderTypes.getChunkRenderType(source(state, level, pos)));
             //#endif
+            //#if >=26.1
             emitter.ambientOcclusion(piece.occlusion ? TriState.DEFAULT : TriState.FALSE);
+            //#else
+            //$$ emitter.ambientOcclusion(shaded(piece, level, state));
+            //#endif
             emitter.shadeMode(piece.slope == null ? ShadeMode.VANILLA : ShadeMode.ENHANCED);
             //#else
             //$$ emitter.fromVanilla(piece.quad, net.fabricmc.fabric.api.renderer.v1.Renderer.get().materialFinder()
             //$$         .blendMode(net.fabricmc.fabric.api.renderer.v1.material.BlendMode.fromRenderLayer(net.minecraft.client.renderer.ItemBlockRenderTypes.getChunkRenderType(source(state, level, pos))))
-            //$$         .ambientOcclusion(piece.occlusion ? TriState.DEFAULT : TriState.FALSE).shadeMode(piece.slope == null ? ShadeMode.VANILLA : ShadeMode.ENHANCED).find(), piece.cull);
+            //$$         .ambientOcclusion(shaded(piece, level, state)).shadeMode(piece.slope == null ? ShadeMode.VANILLA : ShadeMode.ENHANCED).find(), piece.cull);
             //#endif
             if (piece.slope != null) {
                 for (int i = 0; i < 4; i++) {

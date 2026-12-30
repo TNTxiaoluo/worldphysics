@@ -4,7 +4,9 @@ import dev.worldphysics.engine.Fracture;
 import dev.worldphysics.engine.Solid;
 import dev.worldphysics.engine.Space;
 import dev.worldphysics.engine.Stuff;
+import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerLevel;
@@ -35,29 +37,51 @@ final class Structures {
     private static final int PARTS = 8;
     private static final Map<Level, Structures> ALL = new ConcurrentHashMap<>();
     private static final double TICK = 0.05;
+    /** See Space.ram: a wall of stone takes a blow of 300, that is a mass of 30 at 10 blocks per second, on every block. */
+    private static final double RAM = 8;
     /** Cracks through one structure at a time, and ticks between two looks at those that only lie there. */
     private static final int CRACKS = 8, PATIENCE = 10;
     static double lastMillis;
+    /** Milliseconds per tick from which on the physics take larger steps, so that the game keeps running. */
+    static double busy = 20;
+    private double usual;
 
     private final List<FallingStructure> list = new ArrayList<>();
     private final Space space;
+    /** Terrain that a piston of a structure is moving, and until when. It is in nobodys way. */
+    private final Long2LongOpenHashMap passing = new Long2LongOpenHashMap();
 
     private Structures(final Level level) {
         final BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
         this.space = new Space(new Solid() {
+            /** What at() saw last, because the next question is mostly about the same place. */
+            private BlockState last = Blocks.AIR.defaultBlockState();
+            private int lastX, lastY = Integer.MIN_VALUE, lastZ;
+
+            private BlockState look(final int x, final int y, final int z) {
+                final BlockState state = level.getBlockState(at.set(x, y, z));
+                return !Structures.this.passing.isEmpty() && Structures.this.passing.containsKey(at.asLong()) ? Blocks.AIR.defaultBlockState() : state;
+            }
+
             @Override
             public boolean at(final int x, final int y, final int z) {
-                return Materials.isFull(level.getBlockState(at.set(x, y, z)));
+                this.last = this.look(x, y, z);
+                this.lastX = x;
+                this.lastY = y;
+                this.lastZ = z;
+                return Materials.isFull(this.last);
             }
 
             @Override
             public Stuff stuff(final int x, final int y, final int z) {
-                return Materials.standing(level.getBlockState(at.set(x, y, z)));
+                return Materials.standing(this.look(x, y, z));
             }
 
             @Override
             public double[][] parts(final int x, final int y, final int z) {
-                return Materials.parts(level.getBlockState(at.set(x, y, z)));
+                final BlockState state = x == this.lastX && y == this.lastY && z == this.lastZ ? this.last : this.look(x, y, z);
+                this.lastY = Integer.MIN_VALUE;
+                return Materials.parts(state);
             }
         }, GRAVITY, FRICTION);
         // Wood floats on lava as well, for as long as it lasts.
@@ -96,6 +120,17 @@ final class Structures {
                 if (other.distanceTo(structure) < other.reach() + structure.reach()) {
                     other.body.wake();
                 }
+            }
+        }
+    }
+
+    /** These blocks of the world slide one further. */
+    static void pass(final ServerLevel level, final List<BlockPos> blocks, final Direction to) {
+        final Structures structures = ALL.get(level);
+        if (structures != null) {
+            for (final BlockPos pos : blocks) {
+                structures.passing.put(pos.asLong(), level.getGameTime() + 3);
+                structures.passing.put(pos.relative(to).asLong(), level.getGameTime() + 3);
             }
         }
     }
@@ -161,6 +196,7 @@ final class Structures {
             return;
         }
         final long start = System.nanoTime();
+        structures.passing.values().removeIf(until -> until < level.getGameTime());
         structures.space.bodies.clear();
         final List<FallingStructure> active = new ArrayList<>();
         for (final FallingStructure structure : structures.list) {
@@ -171,7 +207,8 @@ final class Structures {
                 active.add(structure);
             }
         }
-        structures.space.step(TICK, PARTS);
+        structures.space.ram = Config.CHAIN.get() ? RAM * Config.STRENGTH.get() : 0;
+        structures.space.step(TICK, structures.usual > busy ? Space.FEW : PARTS);
         active.forEach(FallingStructure::follow);
         int count = 0;
         for (final int[] cube : List.copyOf(structures.space.broken)) {
@@ -195,6 +232,10 @@ final class Structures {
             }
         }
         active.forEach(Within::tick);
+        if (!structures.space.blows.isEmpty()) {
+            WorldPhysics.MANAGER.struck(level, structures.space.blows);
+        }
         lastMillis = (System.nanoTime() - start) / 1e6;
+        structures.usual += 0.1 * (Math.min(lastMillis, 100) - structures.usual);
     }
 }

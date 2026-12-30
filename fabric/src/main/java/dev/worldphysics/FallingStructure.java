@@ -41,9 +41,12 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.level.material.PushReaction;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraft.world.ticks.ScheduledTick;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaterniond;
@@ -74,6 +77,8 @@ public final class FallingStructure extends Entity {
     private static final int CRUMBS = 6;
     /** A structure breaks into parts of this share of what it once was, not smaller. */
     private static final int GRAINS = 40;
+    /** As high as water stands. */
+    private static final VoxelShape SOURCE = Shapes.box(0, 0, 0, 1, 8 / 9.0, 1);
     private int grain;
     /** x, y, z of every block. */
     int[] cells = new int[0];
@@ -94,11 +99,15 @@ public final class FallingStructure extends Entity {
     final List<BlockPos> cooking = new ArrayList<>();
     /** Only on the server: whether something is on fire or could be, whether redstone matters at all, and whether it just lost its surroundings. See Linking. */
     boolean burning, burnable, wired, torn;
+    /** Only on the server: whether there is water in it, and whether that may still change. See Flowing. */
+    boolean wet, flows;
     Linking.@Nullable Link link;
     /** Only for drawing: chests and the like without what is in them. */
     final Map<BlockPos, BlockEntity> shown = new HashMap<>();
     /** Only for drawing: the surfaces of all blocks, see StructureMesh. */
     @Nullable Object drawn;
+    /** Only for drawing: what pistons move at the moment. */
+    final List<Sliding> slides = new ArrayList<>();
     final Quaternionf before = new Quaternionf(), now = new Quaternionf();
     private double nextX, nextY, nextZ;
     private boolean placed;
@@ -145,12 +154,15 @@ public final class FallingStructure extends Entity {
         this.burning = false;
         this.burnable = false;
         this.wired = false;
+        this.wet = false;
+        this.flows = true;
         for (int i = 0; i < newStates.length; i++) {
             if (newContents[i] != null && Within.cooks(newStates[i])) {
                 this.cooking.add(this.block(i));
             }
             this.burning |= newStates[i].getBlock() instanceof BaseFireBlock;
             this.wired |= Linking.reacts(newStates[i]);
+            this.wet |= Flowing.wet(newStates[i]);
             if (newStates[i].getBlock() instanceof SlantedBlock && newContents[i] != null) {
                 this.sources[i] = newContents[i].read("source", BlockState.CODEC).orElse(null);
             }
@@ -198,22 +210,34 @@ public final class FallingStructure extends Entity {
         return new Vec3(v.x + this.getX(), v.y + this.getY(), v.z + this.getZ());
     }
 
+    /** The same direction in the world. */
+    Vec3 turn(final Vec3 way) {
+        final Vector3d v = new Quaterniond(this.now).transform(new Vector3d(way.x, way.y, way.z));
+        return new Vec3(v.x, v.y, v.z);
+    }
+
     Vec3 middle(final int cell) {
         return this.toWorld(new Vec3(this.cells[3 * cell] + 0.5, this.cells[3 * cell + 1] + 0.5, this.cells[3 * cell + 2] + 0.5));
     }
 
     /** The first block on a line in the world. The result is in local coordinates. */
     @Nullable BlockHitResult clip(final Vec3 from, final Vec3 to) {
-        return this.clip(from, to, false);
+        return this.clip(from, to, false, false);
     }
 
-    /** @param solid whether to look for what stops an arrow instead of what one can aim at */
-    @Nullable BlockHitResult clip(final Vec3 from, final Vec3 to, final boolean solid) {
+    /**
+     * @param solid whether to look for what stops an arrow instead of what one can aim at
+     * @param water whether to stop at sources of water
+     */
+    @Nullable BlockHitResult clip(final Vec3 from, final Vec3 to, final boolean solid, final boolean water) {
         final Vec3 a = this.toLocal(from), b = this.toLocal(to);
         return BlockGetter.traverseBlocks(a, b, this, (s, pos) -> {
             final int cell = s.cell(pos.getX(), pos.getY(), pos.getZ());
             if (cell < 0) {
                 return null;
+            }
+            if (water && Flowing.level(s.states[cell]) == 0) {
+                return SOURCE.clip(a, b, pos);
             }
             return (solid ? s.states[cell].getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) : s.states[cell].getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)).clip(a, b, pos);
         }, s -> null);
@@ -405,12 +429,12 @@ public final class FallingStructure extends Entity {
         return result;
     }
 
-    /** Groups of connected blocks. Wood also holds diagonally, as branches do. What has different numbers is separated by a crack. Flames hold nothing. */
+    /** Groups of connected blocks. Wood also holds diagonally, as branches do. What has different numbers is separated by a crack. Flames and water hold nothing, but water goes with other water. */
     private List<IntArrayList> parts(final BlockState[] all, final int @Nullable [] pieces) {
         final List<IntArrayList> parts = new ArrayList<>();
         final boolean[] seen = new boolean[all.length];
         for (int start = 0; start < all.length; start++) {
-            if (seen[start] || all[start] == null || all[start].getBlock() instanceof BaseFireBlock) {
+            if (seen[start] || all[start] == null || all[start].getBlock() instanceof BaseFireBlock || Flowing.wet(all[start])) {
                 continue;
             }
             final IntArrayList part = new IntArrayList();
@@ -421,11 +445,11 @@ public final class FallingStructure extends Entity {
                 if (all[at].getBlock() instanceof BaseFireBlock) {
                     continue;
                 }
-                final boolean wood = all[at].is(BlockTags.LOGS);
+                final boolean wood = all[at].is(BlockTags.LOGS), wet = Flowing.wet(all[at]);
                 for (int k = 0; k < 27; k++) {
                     final int dx = k % 3 - 1, dy = k / 3 % 3 - 1, dz = k / 9 - 1;
                     final int next = this.cell(this.cells[3 * at] + dx, this.cells[3 * at + 1] + dy, this.cells[3 * at + 2] + dz);
-                    if (next >= 0 && !seen[next] && all[next] != null && (pieces == null || pieces[at] == pieces[next]) && (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) == 1 || wood && all[next].is(BlockTags.LOGS))) {
+                    if (next >= 0 && !seen[next] && all[next] != null && (!wet || Flowing.wet(all[next])) && (pieces == null || pieces[at] == pieces[next]) && (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) == 1 || wood && all[next].is(BlockTags.LOGS))) {
                         seen[next] = true;
                         part.add(next);
                     }
@@ -515,6 +539,12 @@ public final class FallingStructure extends Entity {
         this.nextY = next.y;
         this.nextZ = next.z;
         this.placed = true;
+    }
+
+    /** Pistons of the world only see a large box. What they move pushes the blocks inside of it, see Space. */
+    @Override
+    public PushReaction getPistonPushReaction() {
+        return PushReaction.IGNORE_ENTITY;
     }
 
     @Override

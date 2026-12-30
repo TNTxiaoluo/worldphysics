@@ -11,6 +11,7 @@
     "FluidStateMixin",
     "FurnaceData",
     "FurnaceResultSlotMixin",
+    "HopperBlockEntityMixin",
     "InventoryMixin",
     "LevelChunkMixin",
     "LevelMixin",

@@ -71,7 +71,7 @@ public final class Shooting {
             if (structure.distanceToSqr(from) > reach * reach) {
                 continue;
             }
-            final BlockHitResult hit = structure.clip(from, to, true);
+            final BlockHitResult hit = structure.clip(from, to, true, false);
             if (hit != null) {
                 final Vec3 location = structure.toWorld(hit.getLocation());
                 final double distance = location.distanceTo(from);

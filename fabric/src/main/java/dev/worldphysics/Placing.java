@@ -107,7 +107,7 @@ final class Placing {
 
     /** Whether a right click with this on that block of a structure is for the structure. Both sides have to agree. */
     static boolean acts(final ItemStack stack, final BlockState state) {
-        return places(stack) || works(stack) || pours(stack.getItem()) || takes(state, stack);
+        return places(stack) || works(stack) || pours(stack.getItem()) || Flowing.scoops(state, stack) || takes(state, stack);
     }
 
     /**
@@ -124,10 +124,16 @@ final class Placing {
         if (block && takes(state, stack) && Within.run(structure, within -> state.useItemOn(stack, player.level(), player, hand, hit).consumesAction())) {
             return true;
         }
+        if (Flowing.scoops(state, stack)) {
+            return Flowing.scoop(player, structure, pos, hand);
+        }
+        if (stack.is(Items.WATER_BUCKET) && Flowing.pour(player, structure, hit, hand)) {
+            return true;
+        }
         return pours(stack.getItem()) ? pour(player, structure, hit, hand) : put(player, structure, hit, hand);
     }
 
-    /** Water does not stay in a structure, it runs into the world next to it. */
+    /** Lava does not stay in a structure, it runs into the world next to it, and so does water if there is no room for it. */
     private static boolean pour(final ServerPlayer player, final FallingStructure structure, final BlockHitResult hit, final InteractionHand hand) {
         final ItemStack stack = player.getItemInHand(hand);
         final BucketItem bucket = (BucketItem) stack.getItem();
